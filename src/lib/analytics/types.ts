@@ -29,7 +29,6 @@ export type KpiMetric = {
 
 export const defaultFilters: AnalyticsFilters = {
   preset: '30d',
-  termId: '2026-spring',
 };
 
 export const dateRangePresets: { id: DateRangePreset; label: string }[] = [

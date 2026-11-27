@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { SyncStatusBanner } from '@/components/field/SyncStatusBanner';
 import { SchoolBrandingHeader } from '@/components/layout/school/SchoolBrandingHeader';
+import { useAuthSession } from '@/hooks/api/useAuth';
 import { schoolFieldBasePath } from '@/lib/schoolPortal';
 import type { SyncState } from '@/mocks/field.mock';
 import type { SchoolBranding } from '@/mocks/schoolAdminG1G3.mock';
@@ -18,6 +19,9 @@ export type FieldShellProps = {
 /** Mobile-first field assessor shell with J7 sync banner */
 export function FieldShell({ slug, branding: initialBranding, children }: FieldShellProps) {
   const { branding, brandStyle } = useSchoolBranding(slug, initialBranding);
+  const sessionQuery = useAuthSession();
+  const userEmail =
+    sessionQuery.data?.typ === 'staff' ? sessionQuery.data.staff.email : undefined;
   const [syncState, setSyncState] = useState<SyncState>('synced');
   const [pendingCount, setPendingCount] = useState(0);
 
@@ -47,7 +51,7 @@ export function FieldShell({ slug, branding: initialBranding, children }: FieldS
         slug={slug}
         portal="field"
         roleLabel="Field assessor"
-        userEmail="imran.shah@edustation.pk"
+        userEmail={userEmail}
       />
       <SyncStatusBanner state={syncState} pendingCount={pendingCount} onRetry={retrySync} />
       <div className="border-b border-[var(--color-border)] bg-white px-4 py-1 text-center">

@@ -1,40 +1,19 @@
 # Backend implementation — G6 Student roster
 
 ## Overview
-Searchable student table. Route: `/s/{slug}/admin/students`.
+Searchable, paginated student table at `/s/{slug}/admin/students`.
 
-## User actions (UI → future API)
-| UI action | Trigger | Expected behavior |
-|-----------|---------|-------------------|
-| Load screen | Page mount | Fetch scoped data for authenticated role |
-| Primary CTA | Button / form submit | Persist change and refresh list/detail |
-| Filters / tabs | Control change | Re-query with filter params |
+## API endpoints
+| Method | Path | Notes |
+|--------|------|-------|
+| GET | `/schools/{slug}/students` | Query: `q?`, `classSection?`, `status?`, `page?`, `pageSize?` (default 25). Response includes `parentPhoneDisplay`, `total`, `page`, `pageSize` |
+| POST | `/schools/{slug}/students` | Body: `{ studentCode, displayName, grade, section, parentPhone, dateOfBirth?, status? }` |
+| PATCH | `/schools/{slug}/students/{studentId}` | Body: `{ displayName?, grade?, section?, parentPhone?, dateOfBirth?, status? }` |
 
-## Data requirements
-### Reads
-- Role-scoped GET for list/detail entities shown on this screen
-- Pagination, search, and sort query params where table/filters exist
+Search (`q`) matches name, student code, and parent phone digits.
 
-### Writes
-- POST/PATCH/DELETE for create, update, toggle, or workflow actions triggered in UI
+## Auth
+School admin (or platform) for the school slug.
 
-## API endpoints (proposed)
-| Method | Path | Request | Response | Errors |
-|--------|------|---------|----------|--------|
-| GET | Screen-specific collection or detail | Query/body per entity | JSON payload | 401, 403, 404 |
-
-## Auth & permissions
-- **Role:** School admin
-- Tenant scoped by school `slug` where applicable
-
-## Real-time / jobs
-Optional push or websocket updates for queues/inboxes; background jobs for imports/exports.
-
-## Edge cases
-Empty lists, not found, validation errors, rate limits, offline sync (field assessor).
-
-## Dependencies
-Adjacent screens in the same portal; shared components (DataTable, TicketThread, etc.).
-
-## Open questions
-Product rules for validation, retention, and cross-portal visibility to confirm before backend build.
+## Client
+`listStudents` / `createStudent` / `updateStudent` in `roster.ts`; UI page size 25 with status chips.

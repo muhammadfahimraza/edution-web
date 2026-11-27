@@ -50,7 +50,7 @@ export function RewardCard({
       <div className="mt-2 flex flex-wrap items-center gap-2">
         <PointsBadge points={pointsCost} />
         <span className="text-xs text-[var(--color-text-secondary)]">
-          Stock: {stock === 999 ? '∞' : stock}
+          Stock: {stock < 0 ? '∞' : stock}
         </span>
       </div>
       {onToggleActive ? (

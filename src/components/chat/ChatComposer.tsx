@@ -4,19 +4,25 @@ import { ChangeEvent, FormEvent, useRef, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { cn } from '@/lib/utils';
-import type { ChatAttachment } from '@/mocks/teacher.mock';
+import type { ChatAttachment } from '@/lib/chat/types';
 import { readFileAsDataUrl } from '@/lib/files/readImagePreview';
 
 export type ChatComposerProps = {
   onSend: (message: string, attachment?: ChatAttachment) => void;
+  onTyping?: () => void;
   placeholder?: string;
   className?: string;
+  disabled?: boolean;
+  disabledReason?: string;
 };
 
 export function ChatComposer({
   onSend,
+  onTyping,
   placeholder = 'Type a message…',
   className,
+  disabled = false,
+  disabledReason,
 }: ChatComposerProps) {
   const [text, setText] = useState('');
   const [pendingAttachment, setPendingAttachment] = useState<ChatAttachment | null>(null);
@@ -24,6 +30,7 @@ export function ChatComposer({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
+    if (disabled) return;
     const trimmed = text.trim();
     if (!trimmed && !pendingAttachment) {
       return;
@@ -43,6 +50,7 @@ export function ChatComposer({
       name: file.name,
       previewUrl,
       mimeType: file.type,
+      file,
     });
     e.target.value = '';
   };
@@ -54,6 +62,9 @@ export function ChatComposer({
         'flex flex-col gap-2 border-t border-[var(--color-border)] bg-white p-3',
         className,
       )}>
+      {disabled && disabledReason ? (
+        <p className="text-xs text-[var(--color-text-secondary)]">{disabledReason}</p>
+      ) : null}
       {pendingAttachment ? (
         <div className="flex items-center gap-2 rounded-lg bg-[var(--color-background)] px-3 py-2 text-xs">
           {pendingAttachment.previewUrl ? (
@@ -66,28 +77,40 @@ export function ChatComposer({
           <button
             type="button"
             className="text-[var(--color-error)] hover:underline"
-            onClick={() => setPendingAttachment(null)}>
+            onClick={() => setPendingAttachment(null)}
+            disabled={disabled}>
             Remove
           </button>
         </div>
       ) : null}
       <div className="flex gap-2">
-        <input ref={fileRef} type="file" accept="image/*,.pdf" className="hidden" onChange={e => void handleFile(e)} />
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*,.pdf"
+          className="hidden"
+          onChange={e => void handleFile(e)}
+          disabled={disabled}
+        />
         <button
           type="button"
           aria-label="Attach file"
+          disabled={disabled}
           onClick={() => fileRef.current?.click()}
-          className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-[var(--color-border)] text-[var(--color-text-secondary)] hover:bg-[var(--color-background)]">
+          className="inline-flex size-10 items-center justify-center rounded-lg border border-[var(--color-border)] text-[var(--color-text-secondary)] disabled:opacity-50">
           <AppIcon name="paperclip" size={18} />
         </button>
         <input
-          type="text"
           value={text}
-          onChange={e => setText(e.target.value)}
+          disabled={disabled}
+          onChange={e => {
+            setText(e.target.value);
+            onTyping?.();
+          }}
           placeholder={placeholder}
-          className="min-h-10 flex-1 rounded-xl border border-[var(--color-border)] px-4 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]"
+          className="min-w-0 flex-1 rounded-lg border border-[var(--color-border)] bg-white px-3 py-2 text-sm outline-none focus:border-[var(--color-primary)] disabled:opacity-50"
         />
-        <Button type="submit" label="Send" size="sm" />
+        <Button type="submit" label="Send" size="sm" disabled={disabled} />
       </div>
     </form>
   );

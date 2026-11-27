@@ -7,13 +7,17 @@ import { AdminPageHeader } from '@/components/layout/admin/AdminPageHeader';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { useToast } from '@/components/ui/Toast';
 import {
-  mockAdminSchools,
-  type AdminSchool,
-  type AdminSchoolStatus,
-} from '@/mocks/adminPlatform.mock';
+  useAdminSchoolsQuery,
+  useInviteSchoolContactMutation,
+} from '@/hooks/api/useAdminSchools';
+import { ApiError } from '@/lib/api/client';
+import type { AdminSchoolRow } from '@/lib/api/admin-schools';
 
-function statusVariant(status: AdminSchoolStatus) {
+type SchoolStatusFilter = AdminSchoolRow['status'] | 'all';
+
+function statusVariant(status: string) {
   switch (status) {
     case 'active':
       return 'success' as const;
@@ -23,23 +27,27 @@ function statusVariant(status: AdminSchoolStatus) {
       return 'primary' as const;
     case 'suspended':
       return 'error' as const;
+    default:
+      return 'neutral' as const;
   }
-}
-
-function planLabel(plan: AdminSchool['plan']) {
-  return plan.charAt(0).toUpperCase() + plan.slice(1);
 }
 
 /**
  * F2 — Schools list with search/filter and add school CTA
  */
 export function AdminSchoolsListScreen() {
+  const { showToast } = useToast();
+  const schoolsQuery = useAdminSchoolsQuery();
+  const inviteContact = useInviteSchoolContactMutation();
   const [query, setQuery] = useState('');
-  const [statusFilter, setStatusFilter] = useState<AdminSchoolStatus | 'all'>('all');
+  const [statusFilter, setStatusFilter] = useState<SchoolStatusFilter>('all');
+  const [invitingId, setInvitingId] = useState<string | null>(null);
+
+  const schools = schoolsQuery.data?.schools ?? [];
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    return mockAdminSchools.filter(s => {
+    return schools.filter(s => {
       if (statusFilter !== 'all' && s.status !== statusFilter) {
         return false;
       }
@@ -49,16 +57,42 @@ export function AdminSchoolsListScreen() {
       return (
         s.name.toLowerCase().includes(q) ||
         s.slug.toLowerCase().includes(q) ||
-        s.country.toLowerCase().includes(q)
+        (s.country ?? '').toLowerCase().includes(q) ||
+        (s.contactEmail ?? '').toLowerCase().includes(q)
       );
     });
-  }, [query, statusFilter]);
+  }, [query, statusFilter, schools]);
+
+  const handleResendInvite = async (row: AdminSchoolRow) => {
+    setInvitingId(row.id);
+    try {
+      const result = await inviteContact.mutateAsync(row.id);
+      showToast({
+        title: 'Invite resent',
+        body: result.temporaryPassword
+          ? `${result.emailed} · temp password ${result.temporaryPassword}`
+          : `Sent to ${result.emailed}`,
+      });
+    } catch (error) {
+      showToast({
+        title: 'Invite failed',
+        body: error instanceof ApiError ? error.message : 'Please try again',
+        variant: 'error',
+      });
+    } finally {
+      setInvitingId(null);
+    }
+  };
 
   return (
     <>
       <AdminPageHeader
         title="Schools"
-        subtitle={`${mockAdminSchools.length} schools on platform`}
+        subtitle={
+          schoolsQuery.isLoading
+            ? 'Loading schools…'
+            : `${schools.length} school${schools.length === 1 ? '' : 's'} on platform`
+        }
         actions={
           <Link href="/admin/schools/new">
             <Button label="Add school" />
@@ -70,7 +104,7 @@ export function AdminSchoolsListScreen() {
         <div className="flex-1">
           <Input
             label="Search"
-            placeholder="Name, slug, or country…"
+            placeholder="Name, slug, email, or country…"
             value={query}
             onChange={e => setQuery(e.target.value)}
           />
@@ -96,7 +130,13 @@ export function AdminSchoolsListScreen() {
         <DataTable
           data={filtered}
           keyExtractor={row => row.id}
-          emptyMessage="No schools match your filters."
+          emptyMessage={
+            schoolsQuery.isError
+              ? 'Could not load schools. Refresh and try again.'
+              : schoolsQuery.isLoading
+                ? 'Loading…'
+                : 'No schools match your filters.'
+          }
           columns={[
             {
               key: 'name',
@@ -109,9 +149,9 @@ export function AdminSchoolsListScreen() {
               ),
             },
             {
-              key: 'plan',
-              header: 'Plan',
-              render: row => <Badge label={planLabel(row.plan)} variant="primary" />,
+              key: 'rate',
+              header: 'PKR / seat',
+              render: row => row.pricePerSeatPkr.toLocaleString(),
             },
             {
               key: 'seats',
@@ -120,6 +160,16 @@ export function AdminSchoolsListScreen() {
                 <span>
                   {row.studentCount.toLocaleString()} / {row.seatLimit.toLocaleString()}
                 </span>
+              ),
+            },
+            {
+              key: 'billing',
+              header: 'Billing',
+              render: row => (
+                <Badge
+                  label={row.billingActive ? 'Active' : 'Inactive'}
+                  variant={row.billingActive ? 'success' : 'neutral'}
+                />
               ),
             },
             {
@@ -132,13 +182,15 @@ export function AdminSchoolsListScreen() {
             {
               key: 'country',
               header: 'Country',
-              render: row => row.country,
+              render: row => row.country ?? '—',
             },
             {
               key: 'created',
               header: 'Created',
               render: row => (
-                <span className="text-[var(--color-text-secondary)]">{row.createdAt}</span>
+                <span className="text-[var(--color-text-secondary)]">
+                  {new Date(row.createdAt).toLocaleDateString()}
+                </span>
               ),
             },
             {
@@ -146,11 +198,22 @@ export function AdminSchoolsListScreen() {
               header: '',
               className: 'text-right',
               render: row => (
-                <Link
-                  href={`/s/${row.slug}/admin`}
-                  className="text-sm font-medium text-[var(--color-primary)] hover:underline">
-                  Open admin
-                </Link>
+                <div className="flex items-center justify-end gap-3">
+                  <button
+                    type="button"
+                    className="text-sm font-medium text-[var(--color-text-secondary)] hover:text-[var(--color-primary)] disabled:opacity-50"
+                    disabled={invitingId === row.id || !row.contactEmail}
+                    onClick={() => {
+                      void handleResendInvite(row);
+                    }}>
+                    {invitingId === row.id ? 'Sending…' : 'Resend invite'}
+                  </button>
+                  <Link
+                    href={`/s/${row.slug}/admin`}
+                    className="text-sm font-medium text-[var(--color-primary)] hover:underline">
+                    Open admin
+                  </Link>
+                </div>
               ),
             },
           ]}

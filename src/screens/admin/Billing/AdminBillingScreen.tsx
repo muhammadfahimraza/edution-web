@@ -1,74 +1,115 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { DataTable } from '@/components/admin/DataTable';
 import { StatCard } from '@/components/admin/StatCard';
 import { AdminPageHeader } from '@/components/layout/admin/AdminPageHeader';
 import { Badge } from '@/components/ui/Badge';
+import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/Toast';
-import { ChartCard } from '@/components/charts/ChartCard';
-import { LineChart } from '@/components/charts/LineChart';
-import { BarChart } from '@/components/charts/BarChart';
-import { getBillingAnalytics } from '@/mocks/analytics/platformAnalytics.mock';
-import { defaultFilters } from '@/lib/analytics/types';
-import { mockBillingRows } from '@/mocks/adminF4F9.mock';
-
-function paymentVariant(status: (typeof mockBillingRows)[0]['paymentStatus']) {
-  if (status === 'paid') return 'success' as const;
-  if (status === 'due') return 'warning' as const;
-  return 'error' as const;
-}
+import {
+  useAdminSchoolsQuery,
+  useUpdateSchoolBillingMutation,
+} from '@/hooks/api/useAdminSchools';
+import { ApiError } from '@/lib/api/client';
+import type { AdminSchoolRow } from '@/lib/api/admin-schools';
 
 /**
- * F4 — Per-school seat billing table
+ * F4 — Platform admin seat / billing controls (manual for now).
  */
 export function AdminBillingScreen() {
   const { showToast } = useToast();
+  const schoolsQuery = useAdminSchoolsQuery();
+  const updateBilling = useUpdateSchoolBillingMutation();
   const [query, setQuery] = useState('');
+  const [editing, setEditing] = useState<AdminSchoolRow | null>(null);
+  const [seatLimit, setSeatLimit] = useState('');
+  const [pricePerSeatPkr, setPricePerSeatPkr] = useState('');
+  const [billingActive, setBillingActive] = useState(true);
+
+  const schools = schoolsQuery.data?.schools ?? [];
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return mockBillingRows;
-    return mockBillingRows.filter(r => r.schoolName.toLowerCase().includes(q));
-  }, [query]);
+    if (!q) return schools;
+    return schools.filter(
+      r =>
+        r.name.toLowerCase().includes(q) ||
+        r.slug.toLowerCase().includes(q) ||
+        (r.contactEmail ?? '').toLowerCase().includes(q),
+    );
+  }, [query, schools]);
 
-  const billingAnalytics = getBillingAnalytics(defaultFilters);
-  const overSeatCount = mockBillingRows.filter(r => r.overSeat).length;
-  const overdueCount = mockBillingRows.filter(r => r.paymentStatus === 'overdue').length;
+  const activeCount = schools.filter(s => s.billingActive).length;
+  const inactiveCount = schools.length - activeCount;
+
+  useEffect(() => {
+    if (!editing) return;
+    setSeatLimit(String(editing.seatLimit));
+    setPricePerSeatPkr(String(editing.pricePerSeatPkr));
+    setBillingActive(editing.billingActive);
+  }, [editing]);
+
+  const saveEdit = async () => {
+    if (!editing) return;
+    const seats = Number(seatLimit);
+    const rate = Number(pricePerSeatPkr);
+    if (!Number.isFinite(seats) || seats < 1) {
+      showToast({ title: 'Invalid seats', body: 'Seat limit must be at least 1.', variant: 'error' });
+      return;
+    }
+    if (seats < editing.studentCount) {
+      showToast({
+        title: 'Seat limit too low',
+        body: `${editing.name} already has ${editing.studentCount} enrolled students.`,
+        variant: 'error',
+      });
+      return;
+    }
+    if (!Number.isFinite(rate) || rate < 1) {
+      showToast({
+        title: 'Invalid rate',
+        body: 'Price per seat must be at least PKR 1.',
+        variant: 'error',
+      });
+      return;
+    }
+    try {
+      await updateBilling.mutateAsync({
+        schoolId: editing.id,
+        seatLimit: Math.round(seats),
+        pricePerSeatPkr: Math.round(rate),
+        billingActive,
+      });
+      showToast({ title: 'Billing updated', body: `${editing.name} saved.` });
+      setEditing(null);
+    } catch (error) {
+      showToast({
+        title: 'Update failed',
+        body: error instanceof ApiError ? error.message : 'Please try again',
+        variant: 'error',
+      });
+    }
+  };
 
   return (
     <>
       <AdminPageHeader
         title="Billing"
-        subtitle="Seat usage and monthly recurring revenue by school"
+        subtitle="Set seat limits, per-seat rate, and billing active status. Full invoicing comes later."
       />
 
       <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
-        {billingAnalytics.kpis.map(kpi => (
-          <StatCard
-            key={kpi.label}
-            label={kpi.label}
-            value={kpi.value}
-            change={kpi.change}
-            trend={kpi.trend}
-          />
-        ))}
-      </div>
-
-      <div className="mb-6 grid gap-6 lg:grid-cols-2">
-        <ChartCard title="MRR trend" subtitle="Monthly (mock)">
-          <LineChart data={billingAnalytics.mrrTrend} />
-        </ChartCard>
-        <ChartCard title="Schools by plan" subtitle="Count per tier">
-          <BarChart data={billingAnalytics.byPlan} />
-        </ChartCard>
+        <StatCard label="Schools" value={String(schools.length)} />
+        <StatCard label="Billing active" value={String(activeCount)} />
+        <StatCard label="Billing inactive" value={String(inactiveCount)} />
       </div>
 
       <div className="mb-4 max-w-md">
         <Input
           label="Search schools"
-          placeholder="School name…"
+          placeholder="Name, slug, or email…"
           value={query}
           onChange={e => setQuery(e.target.value)}
         />
@@ -77,34 +118,30 @@ export function AdminBillingScreen() {
       <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
         <DataTable
           data={filtered}
-          keyExtractor={row => row.schoolId}
-          emptyMessage="No billing records match."
+          keyExtractor={row => row.id}
+          emptyMessage={
+            schoolsQuery.isLoading ? 'Loading…' : 'No schools yet. Create one from Schools → Add school.'
+          }
           columns={[
             {
               key: 'school',
               header: 'School',
               render: row => (
-                <span className="font-medium">{row.schoolName}</span>
-              ),
-            },
-            {
-              key: 'plan',
-              header: 'Plan',
-              render: row => (
-                <Badge
-                  label={row.plan}
-                  variant={row.plan === 'enterprise' ? 'primary' : 'neutral'}
-                />
+                <div>
+                  <p className="font-medium">{row.name}</p>
+                  <p className="text-xs text-[var(--color-text-secondary)]">/s/{row.slug}</p>
+                </div>
               ),
             },
             {
               key: 'seats',
               header: 'Seats used / limit',
               render: row => {
-                const pct = Math.round((row.studentCount / row.seatLimit) * 100);
+                const pct = Math.round((row.studentCount / Math.max(row.seatLimit, 1)) * 100);
+                const over = row.studentCount >= row.seatLimit;
                 return (
                   <div>
-                    <span className={row.overSeat ? 'font-semibold text-[var(--color-error)]' : ''}>
+                    <span className={over ? 'font-semibold text-[var(--color-error)]' : ''}>
                       {row.studentCount.toLocaleString()} / {row.seatLimit.toLocaleString()}
                     </span>
                     <div className="mt-1 h-1.5 w-24 overflow-hidden rounded-full bg-[var(--color-border)]">
@@ -118,20 +155,18 @@ export function AdminBillingScreen() {
               },
             },
             {
-              key: 'mrr',
-              header: 'MRR',
-              render: row => `PKR ${row.mrrPkr.toLocaleString()}`,
+              key: 'rate',
+              header: 'PKR / seat',
+              render: row => row.pricePerSeatPkr.toLocaleString(),
             },
             {
-              key: 'invoice',
-              header: 'Next invoice',
-              render: row => row.nextInvoiceDate,
-            },
-            {
-              key: 'payment',
-              header: 'Payment',
+              key: 'billing',
+              header: 'Billing',
               render: row => (
-                <Badge label={row.paymentStatus} variant={paymentVariant(row.paymentStatus)} />
+                <Badge
+                  label={row.billingActive ? 'Active' : 'Inactive'}
+                  variant={row.billingActive ? 'success' : 'neutral'}
+                />
               ),
             },
             {
@@ -142,19 +177,67 @@ export function AdminBillingScreen() {
                 <button
                   type="button"
                   className="text-sm font-medium text-[var(--color-primary)] hover:underline"
-                  onClick={() =>
-                    showToast({
-                      title: 'Seat adjustment',
-                      body: `Request recorded for ${row.schoolName}.`,
-                    })
-                  }>
-                  Adjust
+                  onClick={() => setEditing(row)}>
+                  Edit
                 </button>
               ),
             },
           ]}
         />
       </div>
+
+      {editing ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+          <div className="w-full max-w-md rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5 shadow-lg">
+            <h2 className="text-lg font-semibold">Edit billing — {editing.name}</h2>
+            <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
+              Negotiated seats and rate for this school. No automated invoices yet.
+            </p>
+            <div className="mt-4 flex flex-col gap-3">
+              <Input
+                label="Seat limit"
+                type="number"
+                min={1}
+                value={seatLimit}
+                onChange={e => setSeatLimit(e.target.value)}
+              />
+              <Input
+                label="Price per seat (PKR)"
+                type="number"
+                min={1}
+                value={pricePerSeatPkr}
+                onChange={e => setPricePerSeatPkr(e.target.value)}
+                hint="Standard is 100; discounts e.g. 50 are fine."
+              />
+              <label className="flex items-center gap-2 text-sm">
+                <input
+                  type="checkbox"
+                  checked={billingActive}
+                  onChange={e => setBillingActive(e.target.checked)}
+                  className="size-4"
+                />
+                Billing active
+              </label>
+            </div>
+            <div className="mt-6 flex justify-end gap-2">
+              <Button
+                label="Cancel"
+                variant="ghost"
+                size="sm"
+                onClick={() => setEditing(null)}
+              />
+              <Button
+                label="Save"
+                size="sm"
+                loading={updateBilling.isPending}
+                onClick={() => {
+                  void saveEdit();
+                }}
+              />
+            </div>
+          </div>
+        </div>
+      ) : null}
     </>
   );
 }

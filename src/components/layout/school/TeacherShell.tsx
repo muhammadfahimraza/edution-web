@@ -3,9 +3,12 @@
 import { PortalShell } from '@/components/layout/PortalShell';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { SignOutButton } from '@/components/auth/SignOutButton';
 import { AppIcon } from '@/components/ui/AppIcon';
-import { cn, getInitial } from '@/lib/utils';
+import { useAuthSession } from '@/hooks/api/useAuth';
+import { cn } from '@/lib/utils';
 import { schoolTeacherBasePath } from '@/lib/schoolPortal';
+import { SchoolBrandMark } from './SchoolBrandMark';
 import { SchoolBrandingHeader } from './SchoolBrandingHeader';
 import type { IconName } from '@/lib/icons';
 import type { SchoolBranding } from '@/mocks/schoolAdminG1G3.mock';
@@ -26,6 +29,8 @@ const CLASS_ITEMS: NavItem[] = [
   { segment: '/roster', label: 'Class roster', icon: 'users' },
   { segment: '/chat', label: 'Class chat', icon: 'messageSquare' },
   { segment: '/announcements', label: 'Announcement', icon: 'megaphone' },
+  { segment: '/games', label: 'Play content', icon: 'gamepad2' },
+  { segment: '/learn', label: 'Learn picks', icon: 'tv' },
 ];
 
 function NavSection({ title, items, base, pathname, primaryColor }: { title: string; items: NavItem[]; base: string; pathname: string; primaryColor: string }) {
@@ -57,7 +62,11 @@ function TeacherSidebar({ slug, branding }: { slug: string; branding: SchoolBran
     <aside className="flex h-full w-64 shrink-0 flex-col overflow-hidden border-r border-white/10 bg-[#1A1D21] text-white">
       <div className="shrink-0 border-b border-white/10 px-4 py-5">
         <Link href={base} className="flex items-center gap-3">
-          <div className="flex size-10 items-center justify-center rounded-lg text-lg font-bold text-white" style={{ backgroundColor: branding.primaryColor }}>{getInitial(branding.displayName)}</div>
+          <SchoolBrandMark
+            displayName={branding.displayName}
+            primaryColor={branding.primaryColor}
+            logoUrl={branding.logoUrl}
+          />
           <div className="min-w-0"><p className="truncate text-sm font-semibold">{branding.displayName.split(' ')[0]}</p><p className="text-xs text-white/50">Teacher portal</p></div>
         </Link>
       </div>
@@ -66,7 +75,9 @@ function TeacherSidebar({ slug, branding }: { slug: string; branding: SchoolBran
         <div className="mt-6"><NavSection title="Homework" items={HOMEWORK_ITEMS} base={base} pathname={pathname} primaryColor={branding.primaryColor} /></div>
         <div className="mt-6"><NavSection title="Class" items={CLASS_ITEMS} base={base} pathname={pathname} primaryColor={branding.primaryColor} /></div>
       </nav>
-      <div className="shrink-0 border-t border-white/10 p-4"><Link href="/login" className="text-sm text-white/60 hover:text-white">← Sign out</Link></div>
+      <div className="shrink-0 border-t border-white/10 p-4">
+        <SignOutButton />
+      </div>
     </aside>
   );
 }
@@ -75,6 +86,11 @@ export type TeacherShellProps = { slug: string; branding: SchoolBranding; childr
 
 export function TeacherShell({ slug, branding: initialBranding, children }: TeacherShellProps) {
   const { branding, brandStyle } = useSchoolBranding(slug, initialBranding);
+  const sessionQuery = useAuthSession();
+  const userEmail =
+    sessionQuery.data?.typ === 'staff'
+      ? sessionQuery.data.staff.email
+      : undefined;
 
   return (
     <PortalShell
@@ -86,7 +102,7 @@ export function TeacherShell({ slug, branding: initialBranding, children }: Teac
           slug={slug}
           portal="teacher"
           roleLabel="Teacher"
-          userEmail="ayesha.khan@school.edu.pk"
+          userEmail={userEmail}
         />
       }>
       {children}

@@ -13,12 +13,12 @@ import { AdminPageHeader } from '@/components/layout/admin/AdminPageHeader';
 import { DataTable } from '@/components/admin/DataTable';
 import { useAnalyticsFilters } from '@/hooks/useAnalyticsFilters';
 import { parseAnalyticsFilters } from '@/lib/analytics/queryParams';
-import {
-  getPlatformAnalyticsTab,
-  platformSchoolOptions,
-  type PlatformAnalyticsTab,
-} from '@/mocks/analytics/platformAnalytics.mock';
+import { usePlatformAnalytics } from '@/hooks/api/usePlatformAnalytics';
+import { useAdminSchoolsQuery } from '@/hooks/api/useAdminSchools';
+import type { PlatformAnalyticsDto } from '@/lib/api/admin-ops';
 import { cn } from '@/lib/utils';
+
+type PlatformAnalyticsTab = 'overview' | 'schools' | 'learning' | 'support' | 'comms';
 
 const TABS: { id: PlatformAnalyticsTab; label: string }[] = [
   { id: 'overview', label: 'Overview' },
@@ -32,14 +32,23 @@ export function AdminAnalyticsScreen() {
   const [tab, setTab] = useState<PlatformAnalyticsTab>('overview');
   const searchParams = useSearchParams();
   const filters = useMemo(() => parseAnalyticsFilters(searchParams), [searchParams]);
-  const data = getPlatformAnalyticsTab(tab, filters);
+  const query = usePlatformAnalytics(filters);
+  const schoolsQuery = useAdminSchoolsQuery();
+  const schoolOptions = (schoolsQuery.data?.schools ?? []).map(s => ({ id: s.id, label: s.name }));
+  const empty = { kpis: [] } as Record<string, never[]>;
+  const data = (query.data?.[tab] ?? empty) as Partial<
+    PlatformAnalyticsDto['overview'] &
+      PlatformAnalyticsDto['schools'] &
+      PlatformAnalyticsDto['learning'] &
+      PlatformAnalyticsDto['comms']
+  >;
   const { draft, setDraft, apply, reset, syncDraft } = useAnalyticsFilters();
 
   return (
     <>
       <AdminPageHeader
         title="Platform analytics"
-        subtitle="Product metrics across all schools (mock data)"
+        subtitle="Live product metrics across all schools"
       />
 
       <div className="mb-6">
@@ -51,8 +60,10 @@ export function AdminAnalyticsScreen() {
             reset();
             syncDraft();
           }}
+          showTerm={false}
+          showClass={false}
           showSchool
-          schoolOptions={platformSchoolOptions}
+          schoolOptions={schoolOptions}
         />
       </div>
 
@@ -82,13 +93,21 @@ export function AdminAnalyticsScreen() {
 
       <div className="grid gap-6 lg:grid-cols-2">
         {'chart' in data && data.chart ? (
-          <ChartCard title="Trend">
+          <ChartCard title="Active students per day">
             <LineChart data={data.chart} />
           </ChartCard>
         ) : null}
         {'line' in data && data.line ? (
-          <ChartCard title="Trend">
-            <LineChart data={data.line} valueFormatter={v => (tab === 'comms' ? `${v}%` : String(v))} />
+          <ChartCard
+            title={
+              tab === 'learning'
+                ? 'Homework completion'
+                : tab === 'support'
+                  ? 'Tickets opened (7 days)'
+                  : 'Notifications sent (7 days)'
+            }
+          >
+            <LineChart data={data.line} valueFormatter={v => (tab === 'learning' ? `${v}%` : String(v))} />
           </ChartCard>
         ) : null}
         {'bar' in data && data.bar ? (
@@ -102,13 +121,12 @@ export function AdminAnalyticsScreen() {
           </ChartCard>
         ) : null}
         {'stacked' in data && data.stacked ? (
-          <ChartCard title="Homework status" className="lg:col-span-2">
+          <ChartCard title="Homework status by week" className="lg:col-span-2">
             <StackedBarChart
               data={data.stacked}
               series={[
                 { key: 'submitted', label: 'Submitted' },
-                { key: 'late', label: 'Late' },
-                { key: 'missing', label: 'Missing' },
+                                { key: 'missing', label: 'Missing' },
               ]}
             />
           </ChartCard>
@@ -123,8 +141,8 @@ export function AdminAnalyticsScreen() {
             columns={[
               { key: 'school', header: 'School', render: row => row.schoolName },
               { key: 'sent', header: 'Sent', render: row => row.sent },
-              { key: 'failed', header: 'Failed', render: row => row.failed },
-              { key: 'rate', header: 'Rate', render: row => row.rate },
+              { key: 'read', header: 'Read', render: row => row.read },
+              { key: 'rate', header: 'Read rate', render: row => row.rate },
             ]}
           />
         </div>

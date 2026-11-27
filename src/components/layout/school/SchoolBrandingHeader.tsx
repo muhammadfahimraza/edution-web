@@ -1,9 +1,10 @@
 'use client';
 
 import Link from 'next/link';
-import { cn, getInitial } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { NotificationsDropdown } from '@/components/shared/NotificationsDropdown';
+import { SchoolBrandMark } from './SchoolBrandMark';
 import type { SchoolBranding } from '@/mocks/schoolAdminG1G3.mock';
 
 export type SchoolBrandingHeaderProps = {
@@ -21,12 +22,10 @@ export function SchoolBrandingHeader({
   slug,
   portal = 'admin',
   roleLabel = 'School admin',
-  userEmail = 'admin@school.edu.pk',
+  userEmail,
   showStaffActions = true,
   className,
 }: SchoolBrandingHeaderProps) {
-  const initial = getInitial(branding.displayName);
-
   return (
     <header
       className={cn(
@@ -34,16 +33,19 @@ export function SchoolBrandingHeader({
         className,
       )}>
       <div className="flex min-w-0 items-center gap-3">
-        <div
-          className="flex size-9 shrink-0 items-center justify-center rounded-lg text-sm font-bold text-white"
-          style={{ backgroundColor: branding.primaryColor }}>
-          {initial}
-        </div>
+        <SchoolBrandMark
+          displayName={branding.displayName}
+          primaryColor={branding.primaryColor}
+          logoUrl={branding.logoUrl}
+          size="sm"
+        />
         <div className="min-w-0">
           <p className="truncate text-sm font-semibold text-[var(--color-text)]">
             {branding.displayName}
           </p>
-          <p className="truncate text-xs text-[var(--color-text-secondary)]">/s/{slug}/{portal}</p>
+          <p className="truncate text-xs text-[var(--color-text-secondary)]">
+            /s/{slug}/{portal}
+          </p>
         </div>
       </div>
       <div className="flex items-center gap-2 sm:gap-3">
@@ -64,7 +66,9 @@ export function SchoolBrandingHeader({
           style={{ backgroundColor: branding.primaryColor }}>
           {roleLabel}
         </span>
-        <span className="hidden text-sm font-medium md:inline">{userEmail}</span>
+        {userEmail ? (
+          <span className="hidden text-sm font-medium md:inline">{userEmail}</span>
+        ) : null}
       </div>
     </header>
   );

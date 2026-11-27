@@ -5,11 +5,17 @@ import { DataTable } from '@/components/admin/DataTable';
 import { ReportLayout } from '@/components/analytics/ReportLayout';
 import { Badge } from '@/components/ui/Badge';
 import {
-  getLeaderboardByScope,
-  mockSchoolMeritEvents,
+  usePrincipalLeaderboardsQuery,
+  usePrincipalMeritEventsQuery,
+} from '@/hooks/api/useRewards';
+import { ApiError } from '@/lib/api/client';
+import {
+  formatRewardDate,
+  meritSourceLabel,
   type PrincipalLeaderboardScope,
-} from '@/mocks/principalInsights.mock';
+} from '@/lib/api/rewards';
 import { cn } from '@/lib/utils';
+import { LoadingBlock } from '@/components/ui/Skeleton';
 
 const SCOPES: { id: PrincipalLeaderboardScope; label: string }[] = [
   { id: 'class', label: 'Class' },
@@ -17,23 +23,61 @@ const SCOPES: { id: PrincipalLeaderboardScope; label: string }[] = [
   { id: 'school', label: 'School' },
 ];
 
-export function PrincipalPointsScreen({ slug: _slug }: { slug: string }) {
+export function PrincipalPointsScreen({ slug }: { slug: string }) {
   const [scope, setScope] = useState<PrincipalLeaderboardScope>('class');
-  const leaderboard = useMemo(() => getLeaderboardByScope(scope), [scope]);
+  const leaderboardsQuery = usePrincipalLeaderboardsQuery(slug, { scope });
+  const meritQuery = usePrincipalMeritEventsQuery(slug);
 
-  const totalPoints = mockSchoolMeritEvents.reduce((s, e) => s + e.points, 0);
+  const leaderboard = leaderboardsQuery.data?.entries ?? [];
+  const meritEvents = meritQuery.data?.events ?? [];
+
+  const totalPoints = useMemo(
+    () => meritEvents.reduce((s, e) => s + e.points, 0),
+    [meritEvents],
+  );
+
+  const avgPerStudent = useMemo(() => {
+    if (leaderboard.length === 0) return 0;
+    return Math.round(
+      leaderboard.reduce((s, e) => s + e.points, 0) / leaderboard.length,
+    );
+  }, [leaderboard]);
+
+  const topStudent = leaderboard[0];
+
+  const isLoading = leaderboardsQuery.isLoading || meritQuery.isLoading;
+  const error = leaderboardsQuery.error ?? meritQuery.error;
 
   return (
     <ReportLayout
       title="Points & merit"
       subtitle="School-wide points, awards, and rankings"
       kpis={[
-        { label: 'Points issued (term)', value: String(totalPoints + 8420), trend: 'up' },
-        { label: 'Merit events', value: String(mockSchoolMeritEvents.length), trend: 'neutral' },
-        { label: 'Avg per student', value: '156', change: '512 active students', trend: 'up' },
-        { label: 'Top student', value: '842 pts', change: 'Fatima Ahmed · 9-A', trend: 'up' },
-      ]}
-    >
+        {
+          label: 'Points issued (recent)',
+          value: isLoading ? '…' : String(totalPoints),
+          trend: 'up',
+        },
+        {
+          label: 'Merit events',
+          value: isLoading ? '…' : String(meritEvents.length),
+          trend: 'neutral',
+        },
+        {
+          label: 'Avg per student',
+          value: isLoading ? '…' : String(avgPerStudent),
+          change: `${leaderboard.length} ranked`,
+          trend: 'up',
+        },
+        {
+          label: 'Top student',
+          value: topStudent ? `${topStudent.points} pts` : '—',
+          change: topStudent
+            ? `${topStudent.name} · ${topStudent.classSection}`
+            : undefined,
+          trend: 'up',
+        },
+      ]}>
       <div className="mb-6 flex gap-2">
         {SCOPES.map(s => (
           <button
@@ -51,53 +95,84 @@ export function PrincipalPointsScreen({ slug: _slug }: { slug: string }) {
         ))}
       </div>
 
+      {error ? (
+        <p className="mb-6 text-sm text-[var(--color-error)]">
+          {error instanceof ApiError ? error.message : 'Could not load points data.'}
+        </p>
+      ) : null}
+
       <div className="mb-6 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
-        <DataTable
-          data={leaderboard}
-          keyExtractor={row => `${row.rank}-${row.name}`}
-          emptyMessage="No rankings."
-          columns={[
-            { key: 'rank', header: '#', render: row => row.rank },
-            { key: 'name', header: scope === 'grade' ? 'Grade' : 'Student', render: row => <span className="font-medium">{row.name}</span> },
-            { key: 'class', header: 'Class', render: row => row.classSection },
-            { key: 'pts', header: 'Points', render: row => row.points },
-            {
-              key: 'chg',
-              header: 'Change',
-              render: row => (
-                <span className={row.change >= 0 ? 'text-green-600' : 'text-red-600'}>
-                  {row.change >= 0 ? '+' : ''}
-                  {row.change}
-                </span>
-              ),
-            },
-          ]}
-        />
+        {leaderboardsQuery.isLoading ? (
+          <LoadingBlock />
+        ) : (
+          <DataTable
+            data={leaderboard}
+            keyExtractor={row => `${row.rank}-${row.studentId}`}
+            emptyMessage="No rankings."
+            columns={[
+              { key: 'rank', header: '#', render: row => row.rank },
+              {
+                key: 'name',
+                header: scope === 'grade' ? 'Grade' : 'Student',
+                render: row => <span className="font-medium">{row.name}</span>,
+              },
+              { key: 'class', header: 'Class', render: row => row.classSection },
+              { key: 'pts', header: 'Points', render: row => row.points },
+              {
+                key: 'chg',
+                header: 'Change',
+                render: row => (
+                  <span className={row.change >= 0 ? 'text-green-600' : 'text-red-600'}>
+                    {row.change >= 0 ? '+' : ''}
+                    {row.change}
+                  </span>
+                ),
+              },
+            ]}
+          />
+        )}
       </div>
 
       <section>
         <h2 className="mb-3 text-sm font-semibold">Recent merit awards</h2>
         <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
-          <DataTable
-            data={mockSchoolMeritEvents}
-            keyExtractor={row => row.id}
-            columns={[
-              { key: 'date', header: 'Date', render: row => row.date },
-              { key: 'student', header: 'Student / class', render: row => (
-                <div>
-                  <p className="font-medium">{row.studentName}</p>
-                  <p className="text-xs text-[var(--color-text-secondary)]">{row.classSection}</p>
-                </div>
-              )},
-              {
-                key: 'source',
-                header: 'Source',
-                render: row => <Badge label={row.source} variant="primary" />,
-              },
-              { key: 'pts', header: 'Points', render: row => `+${row.points}` },
-              { key: 'note', header: 'Note', render: row => row.note },
-            ]}
-          />
+          {meritQuery.isLoading ? (
+            <LoadingBlock />
+          ) : (
+            <DataTable
+              data={meritEvents}
+              keyExtractor={row => row.id}
+              emptyMessage="No merit awards yet."
+              columns={[
+                {
+                  key: 'date',
+                  header: 'Date',
+                  render: row => formatRewardDate(row.date),
+                },
+                {
+                  key: 'student',
+                  header: 'Student / class',
+                  render: row => (
+                    <div>
+                      <p className="font-medium">{row.studentName}</p>
+                      <p className="text-xs text-[var(--color-text-secondary)]">
+                        {row.classSection}
+                      </p>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'source',
+                  header: 'Source',
+                  render: row => (
+                    <Badge label={meritSourceLabel(row.source)} variant="primary" />
+                  ),
+                },
+                { key: 'pts', header: 'Points', render: row => `+${row.points}` },
+                { key: 'note', header: 'Note', render: row => row.note || '—' },
+              ]}
+            />
+          )}
         </div>
       </section>
     </ReportLayout>

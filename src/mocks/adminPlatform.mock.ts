@@ -144,36 +144,6 @@ export const mockAdminSchools: AdminSchool[] = [
   },
 ];
 
-export const planOptions: {
-  tier: AdminPlanTier;
-  label: string;
-  seats: number;
-  priceLabel: string;
-  features: string[];
-}[] = [
-  {
-    tier: 'starter',
-    label: 'Starter',
-    seats: 300,
-    priceLabel: 'PKR 15,000 / month',
-    features: ['Homework & chat', 'Parent app', 'Email support'],
-  },
-  {
-    tier: 'growth',
-    label: 'Growth',
-    seats: 800,
-    priceLabel: 'PKR 35,000 / month',
-    features: ['Everything in Starter', 'Rewards catalog', 'Principal reports'],
-  },
-  {
-    tier: 'enterprise',
-    label: 'Enterprise',
-    seats: 2000,
-    priceLabel: 'Custom pricing',
-    features: ['White-label', 'Field visits', 'Dedicated success manager'],
-  },
-];
-
 export function slugifySchoolName(name: string): string {
   return name
     .toLowerCase()

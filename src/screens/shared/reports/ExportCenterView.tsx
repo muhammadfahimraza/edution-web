@@ -1,80 +1,72 @@
 'use client';
 
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { AdminPageHeader } from '@/components/layout/admin/AdminPageHeader';
 import { Button } from '@/components/ui/Button';
-import { downloadCsv } from '@/lib/files/download';
 import { parseAnalyticsFilters } from '@/lib/analytics/queryParams';
-import { mockExportReports } from '@/mocks/principal.mock';
-import {
-  getSchoolHomeworkReport,
-  getSchoolEngagementReport,
-  getSchoolAttendanceReport,
-} from '@/mocks/analytics/schoolAnalytics.mock';
-import { mockClassLeaderboard } from '@/mocks/principal.mock';
-import { mockPrincipalTickets } from '@/mocks/principal.mock';
+import { downloadAnalyticsExport } from '@/lib/api/analytics';
+
+const EXPORTS: Array<{
+  id: string;
+  name: string;
+  description: string;
+  type: 'homework' | 'engagement' | 'attendance' | 'roster' | 'leaderboard' | 'tickets';
+}> = [
+  {
+    id: 'ex-1',
+    name: 'Homework completion',
+    description: 'By class and date range',
+    type: 'homework',
+  },
+  {
+    id: 'ex-2',
+    name: 'Student roster',
+    description: 'All students with class sections',
+    type: 'roster',
+  },
+  {
+    id: 'ex-3',
+    name: 'Engagement summary',
+    description: 'Videos and quiz activity',
+    type: 'engagement',
+  },
+  {
+    id: 'ex-4',
+    name: 'Leaderboard snapshot',
+    description: 'Current points rankings',
+    type: 'leaderboard',
+  },
+  {
+    id: 'ex-5',
+    name: 'Ticket history',
+    description: 'Support tickets and their status',
+    type: 'tickets',
+  },
+  {
+    id: 'ex-6',
+    name: 'Attendance',
+    description: 'Present rates by class',
+    type: 'attendance',
+  },
+];
 
 export function ExportCenterView({ slug }: { slug: string }) {
   const searchParams = useSearchParams();
   const filters = useMemo(() => parseAnalyticsFilters(searchParams), [searchParams]);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  const generators: Record<string, () => void> = {
-    'ex-1': () => {
-      const hw = getSchoolHomeworkReport(slug, filters);
-      downloadCsv(`homework-completion-${slug}.csv`, [
-        ['Class', 'Assigned', 'Submitted', 'Graded', 'Completion %'],
-        ...hw.rows.map(r => [
-          r.classSection,
-          String(r.assigned),
-          String(r.submitted),
-          String(r.graded),
-          String(r.completionPct),
-        ]),
-      ]);
-    },
-    'ex-2': () => {
-      downloadCsv(`student-roster-${slug}.csv`, [
-        ['Student ID', 'Name', 'Class'],
-        ['ST-001', 'Fatima Ahmed', '9-A'],
-        ['ST-002', 'Omar Khan', '9-A'],
-      ]);
-    },
-    'ex-3': () => {
-      const eng = getSchoolEngagementReport(slug, filters);
-      downloadCsv(`engagement-${slug}.csv`, [
-        ['Class', 'Videos', 'Quizzes', 'Engagement %'],
-        ...eng.byClass.map(r => [
-          r.classSection,
-          String(r.videosWatched),
-          String(r.quizAttempts),
-          String(r.engagementPct),
-        ]),
-      ]);
-    },
-    'ex-4': () => {
-      downloadCsv(`leaderboard-${slug}.csv`, [
-        ['Rank', 'Name', 'Class', 'Points'],
-        ...mockClassLeaderboard.map(r => [
-          String(r.rank),
-          r.name,
-          r.classSection,
-          String(r.points),
-        ]),
-      ]);
-    },
-    'ex-5': () => {
-      downloadCsv(`tickets-${slug}.csv`, [
-        ['ID', 'Subject', 'Status', 'Priority', 'Age days'],
-        ...mockPrincipalTickets.map(t => [
-          t.id,
-          t.subject,
-          t.status,
-          t.priority,
-          String(t.ageDays),
-        ]),
-      ]);
-    },
+  const download = async (id: string, type: (typeof EXPORTS)[number]['type']) => {
+    setBusyId(id);
+    setError(null);
+    try {
+      await downloadAnalyticsExport(slug, type, filters);
+    } catch {
+      setError('Export failed. Check you are signed in as principal or school admin.');
+    } finally {
+      setBusyId(null);
+    }
   };
 
   return (
@@ -83,37 +75,31 @@ export function ExportCenterView({ slug }: { slug: string }) {
         title="Export center"
         subtitle="Download CSV reports for your school"
       />
+      {error ? <p className="mb-4 text-sm text-[var(--color-error)]">{error}</p> : null}
       <ul className="grid gap-4 sm:grid-cols-2">
-        {mockExportReports.map(report => (
+        {EXPORTS.map(report => (
           <li
             key={report.id}
             className="flex flex-col justify-between rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5"
           >
             <div>
               <p className="font-semibold text-[var(--color-text)]">{report.name}</p>
-              <p className="mt-1 text-sm text-[var(--color-text-secondary)]">{report.description}</p>
-              <p className="mt-2 text-xs text-[var(--color-text-secondary)]">
-                Format: {report.format}
-                {report.lastGenerated ? ` · Last: ${report.lastGenerated}` : ''}
+              <p className="mt-1 text-sm text-[var(--color-text-secondary)]">
+                {report.description}
               </p>
+              <p className="mt-2 text-xs text-[var(--color-text-secondary)]">Format: CSV</p>
             </div>
             <div className="mt-4">
-              {report.format === 'PDF' ? (
-                <Button label="PDF — coming soon" size="sm" variant="outline" disabled />
-              ) : (
-                <Button
-                  label={`Download ${report.format}`}
-                  size="sm"
-                  onClick={() => generators[report.id]?.()}
-                />
-              )}
+              <Button
+                label={busyId === report.id ? 'Downloading…' : 'Download CSV'}
+                size="sm"
+                disabled={busyId === report.id}
+                onClick={() => void download(report.id, report.type)}
+              />
             </div>
           </li>
         ))}
       </ul>
-      <p className="mt-4 text-xs text-[var(--color-text-secondary)]">
-        Attendance export: use the Attendance report page filters, then export from there.
-      </p>
     </>
   );
 }

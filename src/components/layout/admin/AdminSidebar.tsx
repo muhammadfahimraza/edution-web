@@ -2,6 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { SignOutButton } from '@/components/auth/SignOutButton';
 import { EduStationLogo } from '@/components/brand/EduStationLogo';
 import { AppIcon } from '@/components/ui/AppIcon';
 import type { IconName } from '@/lib/icons';
@@ -15,9 +16,11 @@ const NAV_ITEMS: { href: string; label: string; icon: IconName; exact?: boolean 
   { href: '/admin/billing', label: 'Billing', icon: 'creditCard' },
   { href: '/admin/users', label: 'User search', icon: 'user' },
   { href: '/admin/videos', label: 'Video approval', icon: 'video' },
-  { href: '/admin/teachers', label: 'Vetted teachers', icon: 'graduationCap' },
+  { href: '/admin/teachers', label: 'Teachers', icon: 'graduationCap' },
   { href: '/admin/taxonomy', label: 'Topic taxonomy', icon: 'puzzle' },
+  { href: '/admin/spotlight', label: 'Spotlight', icon: 'tv' },
   { href: '/admin/rewards', label: 'Rewards catalog', icon: 'gift' },
+  { href: '/admin/games', label: 'Games', icon: 'gamepad2' },
   { href: '/admin/fulfillment', label: 'Fulfillment', icon: 'package' },
   { href: '/admin/visits', label: 'Visit schedule', icon: 'calendar' },
   { href: '/admin/leaderboards', label: 'Leaderboards', icon: 'trophy' },
@@ -68,9 +71,7 @@ export function AdminSidebar() {
       </nav>
 
       <div className="shrink-0 border-t border-white/10 p-4">
-        <Link href="/" className="text-sm text-white/60 hover:text-white">
-          ← Public site
-        </Link>
+        <SignOutButton href="/admin/login" label="← Sign out" />
       </div>
     </aside>
   );

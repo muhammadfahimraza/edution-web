@@ -2,11 +2,14 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { SignOutButton } from '@/components/auth/SignOutButton';
 import { AppIcon } from '@/components/ui/AppIcon';
-import { cn, getInitial } from '@/lib/utils';
+import { useAuthSession } from '@/hooks/api/useAuth';
+import { cn } from '@/lib/utils';
 import { schoolAdminBasePath } from '@/lib/schoolAdmin';
 import type { IconName } from '@/lib/icons';
 import type { SchoolBranding } from '@/mocks/schoolAdminG1G3.mock';
+import { SchoolBrandMark } from './SchoolBrandMark';
 
 type NavItem = { segment: string; label: string; icon: IconName; exact?: boolean };
 
@@ -35,6 +38,8 @@ const MANAGE_ITEMS: NavItem[] = [
   { segment: '/import-errors', label: 'Import errors', icon: 'alertTriangle' },
   { segment: '/parent-exceptions', label: 'Phone exceptions', icon: 'smartphone' },
   { segment: '/timetable', label: 'Timetable', icon: 'calendarRange' },
+  { segment: '/games', label: 'Games', icon: 'gamepad2' },
+  { segment: '/learn', label: 'Learn', icon: 'tv' },
   { segment: '/subscription', label: 'Subscription', icon: 'creditCard' },
 ];
 
@@ -88,22 +93,40 @@ function NavSection({
 export function SchoolAdminSidebar({ slug, branding }: SchoolAdminSidebarProps) {
   const pathname = usePathname();
   const base = schoolAdminBasePath(slug);
+  const sessionQuery = useAuthSession();
+  const isPlatformAdmin = sessionQuery.data?.typ === 'platform_admin';
+  const roleLabel = isPlatformAdmin
+    ? 'Platform admin'
+    : sessionQuery.data?.typ === 'staff'
+      ? 'School admin'
+      : 'School admin';
 
   return (
     <aside className="flex h-full w-64 shrink-0 flex-col overflow-hidden border-r border-white/10 bg-[#1A1D21] text-white">
       <div className="shrink-0 border-b border-white/10 px-4 py-5">
         <Link href={base} className="flex items-center gap-3">
-          <div
-            className="flex size-10 items-center justify-center rounded-lg text-lg font-bold text-white"
-            style={{ backgroundColor: branding.primaryColor }}>
-            {getInitial(branding.displayName)}
-          </div>
+          <SchoolBrandMark
+            displayName={branding.displayName}
+            primaryColor={branding.primaryColor}
+            logoUrl={branding.logoUrl}
+          />
           <div className="min-w-0">
             <p className="truncate text-sm font-semibold">{branding.displayName.split(' ')[0]}</p>
-            <p className="text-xs text-white/50">School admin</p>
+            <p className="text-xs text-white/50">{roleLabel}</p>
           </div>
         </Link>
       </div>
+
+      {isPlatformAdmin ? (
+        <div className="shrink-0 border-b border-white/10 px-3 py-3">
+          <Link
+            href="/admin"
+            className="flex items-center gap-2 rounded-lg px-3 py-2.5 text-sm font-medium text-white/85 transition-colors hover:bg-white/10 hover:text-white">
+            <AppIcon name="layoutDashboard" size={18} className="text-white/75" />
+            Back to platform admin
+          </Link>
+        </div>
+      ) : null}
 
       <nav className="flex-1 overflow-y-auto px-2 py-4" aria-label="School admin">
         <NavSection title="Setup" items={SETUP_ITEMS} base={base} pathname={pathname} primaryColor={branding.primaryColor} />
@@ -113,12 +136,35 @@ export function SchoolAdminSidebar({ slug, branding }: SchoolAdminSidebarProps) 
         <div className="mt-6">
           <NavSection title="Manage" items={MANAGE_ITEMS} base={base} pathname={pathname} primaryColor={branding.primaryColor} />
         </div>
+        <div className="mt-6">
+          <p className="mb-2 px-3 text-xs font-semibold uppercase tracking-wide text-white/40">
+            Support
+          </p>
+          <ul className="flex flex-col gap-1">
+            <li>
+              <Link
+                href={`/s/${slug}/admin/tickets`}
+                className={cn(
+                  'flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition-colors',
+                  pathname.includes('/admin/tickets')
+                    ? 'text-white'
+                    : 'text-white/75 hover:bg-white/10 hover:text-white',
+                )}
+                style={
+                  pathname.includes('/admin/tickets')
+                    ? { backgroundColor: branding.primaryColor }
+                    : undefined
+                }>
+                <AppIcon name="ticket" size={18} className="opacity-90" />
+                Tickets
+              </Link>
+            </li>
+          </ul>
+        </div>
       </nav>
 
       <div className="shrink-0 border-t border-white/10 p-4">
-        <Link href="/login" className="text-sm text-white/60 hover:text-white">
-          ← Sign out
-        </Link>
+        <SignOutButton href={isPlatformAdmin ? '/admin/login' : '/login'} />
       </div>
     </aside>
   );

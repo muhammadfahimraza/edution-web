@@ -3,9 +3,12 @@
 import { PortalShell } from '@/components/layout/PortalShell';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
+import { SignOutButton } from '@/components/auth/SignOutButton';
 import { AppIcon } from '@/components/ui/AppIcon';
-import { cn, getInitial } from '@/lib/utils';
+import { useAuthSession } from '@/hooks/api/useAuth';
+import { cn } from '@/lib/utils';
 import { schoolPrincipalBasePath } from '@/lib/schoolPortal';
+import { SchoolBrandMark } from './SchoolBrandMark';
 import { SchoolBrandingHeader } from './SchoolBrandingHeader';
 import type { IconName } from '@/lib/icons';
 import type { SchoolBranding } from '@/mocks/schoolAdminG1G3.mock';
@@ -68,7 +71,11 @@ function PrincipalSidebar({ slug, branding }: { slug: string; branding: SchoolBr
     <aside className="flex h-full w-64 shrink-0 flex-col overflow-hidden border-r border-white/10 bg-[#1A1D21] text-white">
       <div className="shrink-0 border-b border-white/10 px-4 py-5">
         <Link href={base} className="flex items-center gap-3">
-          <div className="flex size-10 items-center justify-center rounded-lg text-lg font-bold text-white" style={{ backgroundColor: branding.primaryColor }}>{getInitial(branding.displayName)}</div>
+          <SchoolBrandMark
+            displayName={branding.displayName}
+            primaryColor={branding.primaryColor}
+            logoUrl={branding.logoUrl}
+          />
           <div className="min-w-0"><p className="truncate text-sm font-semibold">{branding.displayName.split(' ')[0]}</p><p className="text-xs text-white/50">Principal portal</p></div>
         </Link>
       </div>
@@ -77,7 +84,9 @@ function PrincipalSidebar({ slug, branding }: { slug: string; branding: SchoolBr
         <div className="mt-6"><NavSection title="Insights" items={INSIGHTS_ITEMS} base={base} pathname={pathname} primaryColor={branding.primaryColor} /></div>
         <div className="mt-6"><NavSection title="Operations" items={OPERATIONS_ITEMS} base={base} pathname={pathname} primaryColor={branding.primaryColor} /></div>
       </nav>
-      <div className="shrink-0 border-t border-white/10 p-4"><Link href="/login" className="text-sm text-white/60 hover:text-white">← Sign out</Link></div>
+      <div className="shrink-0 border-t border-white/10 p-4">
+        <SignOutButton />
+      </div>
     </aside>
   );
 }
@@ -86,6 +95,13 @@ export type PrincipalShellProps = { slug: string; branding: SchoolBranding; chil
 
 export function PrincipalShell({ slug, branding: initialBranding, children }: PrincipalShellProps) {
   const { branding, brandStyle } = useSchoolBranding(slug, initialBranding);
+  const sessionQuery = useAuthSession();
+  const userEmail =
+    sessionQuery.data?.typ === 'staff'
+      ? sessionQuery.data.staff.email
+      : sessionQuery.data?.typ === 'platform_admin'
+        ? sessionQuery.data.admin.email
+        : undefined;
 
   return (
     <PortalShell
@@ -97,7 +113,7 @@ export function PrincipalShell({ slug, branding: initialBranding, children }: Pr
           slug={slug}
           portal="principal"
           roleLabel="Principal"
-          userEmail="principal@school.edu.pk"
+          userEmail={userEmail}
         />
       }>
       {children}

@@ -6,33 +6,47 @@ import { FormEvent, useState } from 'react';
 import { AuthShell } from '@/components/layout/AuthShell';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
+import { useToast } from '@/components/ui/Toast';
+import { ApiError } from '@/lib/api/client';
+import { useAdminLoginMutation } from '@/hooks/api/useAuth';
 
 /**
  * E3 — Platform super-admin login (stricter/darker header)
  */
 export function AdminLoginScreen() {
   const router = useRouter();
+  const { showToast } = useToast();
+  const loginMutation = useAdminLoginMutation();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState<string | undefined>();
-  const [loading, setLoading] = useState(false);
 
-  const handleSubmit = (e: FormEvent) => {
+  const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     if (!email.trim() || !password.trim()) {
-      setError('Email and password are required');
+      showToast({
+        title: 'Missing details',
+        body: 'Email and password are required',
+        variant: 'error',
+      });
       return;
     }
-    setLoading(true);
-    setError(undefined);
-    setTimeout(() => {
-      setLoading(false);
-      if (email.includes('@') && password.length >= 8) {
-        router.push('/admin');
-        return;
-      }
-      setError('Invalid credentials. Demo: any email + password 8+ characters.');
-    }, 700);
+
+    try {
+      await loginMutation.mutateAsync({
+        email: email.trim(),
+        password,
+      });
+      router.replace('/admin');
+    } catch (err) {
+      showToast({
+        title: 'Sign in failed',
+        body:
+          err instanceof ApiError
+            ? err.message
+            : 'Unable to sign in. Check that the API is running.',
+        variant: 'error',
+      });
+    }
   };
 
   return (
@@ -56,12 +70,12 @@ export function AdminLoginScreen() {
           value={password}
           onChange={e => setPassword(e.target.value)}
         />
-        {error ? (
-          <p className="text-sm text-[var(--color-error)]" role="alert">
-            {error}
-          </p>
-        ) : null}
-        <Button type="submit" label="Sign in to admin" fullWidth loading={loading} />
+        <Button
+          type="submit"
+          label="Sign in to admin"
+          fullWidth
+          loading={loginMutation.isPending}
+        />
         <p className="text-center text-sm text-[var(--color-text-secondary)]">
           <Link href="/login" className="font-medium text-[var(--color-primary)] hover:underline">
             ← School staff login

@@ -18,6 +18,10 @@ export type AnalyticsToolbarProps = {
   showClass?: boolean;
   showSchool?: boolean;
   schoolOptions?: { id: string; label: string }[];
+  /** Live term options from API; falls back to static mock list. */
+  termOptions?: { id: string; label: string }[];
+  /** Live class options from API; falls back to static mock list. */
+  classOptions?: { id: string; label: string }[];
 };
 
 export function AnalyticsToolbar({
@@ -30,7 +34,11 @@ export function AnalyticsToolbar({
   showClass = true,
   showSchool = false,
   schoolOptions = [],
+  termOptions: termOptionsProp,
+  classOptions: classOptionsProp,
 }: AnalyticsToolbarProps) {
+  const terms = termOptionsProp?.length ? termOptionsProp : termOptions;
+  const classes = classOptionsProp?.length ? classOptionsProp : classFilterOptions;
   return (
     <div className="flex flex-col gap-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
       <div className="flex flex-col gap-4 md:flex-row md:flex-wrap md:items-end">
@@ -59,7 +67,7 @@ export function AnalyticsToolbar({
               onChange={e => onChange({ ...draft, termId: e.target.value })}
               className="w-full rounded-lg border border-[var(--color-border)] bg-white px-3 py-2 text-sm"
             >
-              {termOptions.map(t => (
+              {terms.map(t => (
                 <option key={t.id} value={t.id}>
                   {t.label}
                 </option>
@@ -76,7 +84,7 @@ export function AnalyticsToolbar({
               onChange={e => onChange({ ...draft, classId: e.target.value })}
               className="w-full rounded-lg border border-[var(--color-border)] bg-white px-3 py-2 text-sm"
             >
-              {classFilterOptions.map(c => (
+              {classes.map(c => (
                 <option key={c.id} value={c.id}>
                   {c.label}
                 </option>

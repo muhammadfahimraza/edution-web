@@ -1,44 +1,61 @@
 'use client';
 
+import { useMemo } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { DataTable } from '@/components/admin/DataTable';
 import { ReportLayout } from '@/components/analytics/ReportLayout';
-import { getSchoolVisitsReport } from '@/mocks/analytics/schoolAnalytics.mock';
+import { parseAnalyticsFilters } from '@/lib/analytics/queryParams';
+import { useVisitsReportQuery } from '@/hooks/api/useAnalytics';
+import { LoadingBlock } from '@/components/ui/Skeleton';
 
 export function VisitsReportView({ slug }: { slug: string }) {
-  const { rows } = getSchoolVisitsReport(slug, { preset: '30d' });
+  const searchParams = useSearchParams();
+  const filters = useMemo(() => parseAnalyticsFilters(searchParams), [searchParams]);
+  const reportQuery = useVisitsReportQuery(slug, filters);
+  const report = reportQuery.data;
+  const rows = (report?.rows ?? []) as Array<{
+    id: string;
+    visitDate?: string;
+    assessor?: string;
+    classesVisited?: number;
+    avgScore?: number;
+    pointsAwarded?: number;
+    notes?: string;
+  }>;
 
   return (
     <ReportLayout
       title="Visit assessments"
       subtitle="Field assessor visits and scores"
-      kpis={[
-        { label: 'Visits', value: String(rows.length), trend: 'neutral' },
-        {
-          label: 'Avg score',
-          value: rows.length
-            ? (rows.reduce((s, r) => s + r.avgScore, 0) / rows.length).toFixed(1)
-            : '—',
-          trend: 'up',
-        },
-        { label: 'Points awarded', value: String(rows.reduce((s, r) => s + r.pointsAwarded, 0)), trend: 'up' },
-        { label: 'Classes visited', value: String(rows.reduce((s, r) => s + r.classesVisited, 0)), trend: 'neutral' },
-      ]}
+      kpis={
+        report?.kpis ?? [
+          { label: 'Scheduled', value: '0', trend: 'neutral' },
+          { label: 'Completed', value: '0', trend: 'neutral' },
+          { label: 'This month', value: '0', trend: 'neutral' },
+        ]
+      }
       toolbarOptions={{ showClass: false }}
+      slug={slug}
     >
-      <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
-        <DataTable
-          data={rows}
-          keyExtractor={row => row.id}
-          columns={[
-            { key: 'date', header: 'Date', render: row => row.visitDate },
-            { key: 'assessor', header: 'Assessor', render: row => row.assessor },
-            { key: 'classes', header: 'Classes', render: row => row.classesVisited },
-            { key: 'score', header: 'Avg score', render: row => row.avgScore },
-            { key: 'points', header: 'Points', render: row => row.pointsAwarded },
-            { key: 'notes', header: 'Notes', render: row => row.notes },
-          ]}
-        />
-      </div>
+      {reportQuery.isPending ? (
+        <LoadingBlock />
+      ) : (
+        <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+          <DataTable
+            data={rows}
+            keyExtractor={row => row.id}
+            emptyMessage="No field visits yet. Visits will appear here once Module 13 is live."
+            columns={[
+              { key: 'date', header: 'Date', render: row => row.visitDate ?? '—' },
+              { key: 'assessor', header: 'Assessor', render: row => row.assessor ?? '—' },
+              { key: 'classes', header: 'Classes', render: row => row.classesVisited ?? 0 },
+              { key: 'score', header: 'Avg score', render: row => row.avgScore ?? '—' },
+              { key: 'points', header: 'Points', render: row => row.pointsAwarded ?? 0 },
+              { key: 'notes', header: 'Notes', render: row => row.notes ?? '' },
+            ]}
+          />
+        </div>
+      )}
     </ReportLayout>
   );
 }

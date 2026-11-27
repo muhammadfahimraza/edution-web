@@ -1,7 +1,6 @@
 import { notFound } from 'next/navigation';
 import { SharedStaffLayout } from '@/components/layout/school/SharedStaffLayout';
-import { isValidSchoolSlug } from '@/lib/schoolAdmin';
-import { getSchoolBranding } from '@/mocks/schoolAdminG1G3.mock';
+import { fetchPublicSchoolBranding } from '@/lib/api/school-branding.server';
 
 export default async function SharedStaffRouteLayout({
   children,
@@ -11,14 +10,19 @@ export default async function SharedStaffRouteLayout({
   params: Promise<{ slug: string }>;
 }) {
   const { slug } = await params;
-  if (!isValidSchoolSlug(slug)) {
+  const branding = await fetchPublicSchoolBranding(slug);
+  if (!branding) {
     notFound();
   }
 
-  const branding = getSchoolBranding(slug);
-
   return (
-    <SharedStaffLayout slug={slug} branding={branding}>
+    <SharedStaffLayout
+      slug={slug}
+      branding={{
+        displayName: branding.displayName,
+        primaryColor: branding.primaryColor,
+        logoUrl: branding.logoUrl,
+      }}>
       {children}
     </SharedStaffLayout>
   );

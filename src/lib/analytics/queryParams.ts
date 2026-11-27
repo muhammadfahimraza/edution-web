@@ -20,7 +20,7 @@ export function parseAnalyticsFilters(
     preset,
     from: get('from'),
     to: get('to'),
-    termId: get('termId') ?? defaultFilters.termId,
+    termId: get('termId'),
     classId: get('classId') ?? 'all',
     grade: get('grade'),
     schoolId: get('schoolId'),

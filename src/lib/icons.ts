@@ -40,6 +40,7 @@ import {
   LuPalette,
   LuPaperclip,
   LuPartyPopper,
+  LuPencil,
   LuPhone,
   LuPin,
   LuPlus,
@@ -54,6 +55,7 @@ import {
   LuStar,
   LuTarget,
   LuTicket,
+  LuTrash2,
   LuTrendingUp,
   LuTrophy,
   LuTv,
@@ -125,12 +127,14 @@ export const ICON_NAMES = [
   'medal',
   'menu',
   'partyPopper',
+  'pencil',
   'sparkles',
   'flaskConical',
   'calculator',
   'monitor',
   'star',
   'phone',
+  'trash',
 ] as const;
 
 export type IconName = (typeof ICON_NAMES)[number];
@@ -194,12 +198,14 @@ export const ICON_MAP: Record<IconName, IconType> = {
   medal: LuMedal,
   menu: LuMenu,
   partyPopper: LuPartyPopper,
+  pencil: LuPencil,
   sparkles: LuSparkles,
   flaskConical: LuFlaskConical,
   calculator: LuCalculator,
   monitor: LuMonitor,
   star: LuStar,
   phone: LuPhone,
+  trash: LuTrash2,
 };
 
 export function getRewardCategoryIcon(category: string): IconName {

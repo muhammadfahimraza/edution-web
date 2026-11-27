@@ -9,20 +9,18 @@ import { AdminPageHeader } from '@/components/layout/admin/AdminPageHeader';
 import { Button } from '@/components/ui/Button';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { Input } from '@/components/ui/Input';
-import {
-  isSlugAvailable,
-  planOptions,
-  slugifySchoolName,
-  type AdminPlanTier,
-} from '@/mocks/adminPlatform.mock';
 import { useToast } from '@/components/ui/Toast';
-import { cn } from '@/lib/utils';
+import {
+  useCreateSchoolMutation,
+  useSlugAvailabilityQuery,
+} from '@/hooks/api/useAdminSchools';
+import { slugifySchoolName } from '@/lib/api/admin-schools';
+import { ApiError } from '@/lib/api/client';
 
 const WIZARD_STEPS = [
   { id: 'info', label: 'School info' },
   { id: 'slug', label: 'URL slug' },
   { id: 'branding', label: 'Branding' },
-  { id: 'plan', label: 'Plan' },
 ] as const;
 
 type WizardStepId = (typeof WIZARD_STEPS)[number]['id'];
@@ -30,7 +28,8 @@ type WizardStepId = (typeof WIZARD_STEPS)[number]['id'];
 const DEFAULT_PRIMARY = '#2563EB';
 
 /**
- * F3 — School onboarding: info → slug → branding preview → plan
+ * F3 — School onboarding: info → slug → branding → provision
+ * Seat rate / seat limit are negotiated with platform admin (defaults applied).
  */
 export function AdminSchoolOnboardingScreen() {
   const { showToast } = useToast();
@@ -42,8 +41,11 @@ export function AdminSchoolOnboardingScreen() {
   const [slug, setSlug] = useState('');
   const [slugTouched, setSlugTouched] = useState(false);
   const [primaryColor, setPrimaryColor] = useState(DEFAULT_PRIMARY);
-  const [selectedPlan, setSelectedPlan] = useState<AdminPlanTier>('growth');
-  const [submitting, setSubmitting] = useState(false);
+  /** Stable across retries of the same submit; regenerated for each new create attempt. */
+  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+
+  const slugQuery = useSlugAvailabilityQuery(slug, step === 'slug' || step === 'branding');
+  const createSchool = useCreateSchoolMutation();
 
   useEffect(() => {
     if (!slugTouched && schoolName) {
@@ -51,7 +53,8 @@ export function AdminSchoolOnboardingScreen() {
     }
   }, [schoolName, slugTouched]);
 
-  const slugOk = useMemo(() => isSlugAvailable(slug), [slug]);
+  const slugOk = Boolean(slugQuery.data?.available);
+  const slugCheckFailed = slugQuery.isError;
   const stepIndex = WIZARD_STEPS.findIndex(s => s.id === step);
 
   const goNext = () => {
@@ -76,39 +79,73 @@ export function AdminSchoolOnboardingScreen() {
     }
     if (step === 'slug') {
       if (!slug.trim()) return 'Slug is required';
-      if (!slugOk) return 'This slug is already taken';
+      if (slugQuery.isFetching) return 'Checking slug availability…';
+      if (slugCheckFailed) return 'Could not check slug availability. Try again.';
+      if (!slugOk) {
+        return slugQuery.data?.reason === 'invalid'
+          ? 'Use lowercase letters, numbers, and hyphens'
+          : 'This slug is already taken';
+      }
       return undefined;
     }
     return undefined;
   };
 
-  const handleContinue = (e: FormEvent) => {
+  const handleContinue = async (e: FormEvent) => {
     e.preventDefault();
     const err = validateStep();
     if (err) {
       showToast({ title: 'Validation error', body: err, variant: 'error' });
       return;
     }
-    if (step === 'plan') {
-      setSubmitting(true);
-      setTimeout(() => {
-        setSubmitting(false);
+    if (step === 'branding') {
+      try {
+        const result = await createSchool.mutateAsync({
+          name: schoolName.trim(),
+          country: country.trim() || undefined,
+          contactEmail: contactEmail.trim(),
+          slug,
+          branding: {
+            primaryColor,
+            displayName: schoolName.trim(),
+          },
+          idempotencyKey: `onboard-${idempotencyKey}`,
+        });
         showToast({
           title: 'School created',
-          body: `${schoolName} · /s/${slug} · ${selectedPlan} plan`,
+          body: `${result.school.name} · /s/${result.school.slug} · admin ${result.initialAdmin.email} / ${result.initialAdmin.temporaryPassword}`,
         });
-        router.push('/admin/schools');
-      }, 900);
+        setIdempotencyKey(crypto.randomUUID());
+        router.push(`/s/${result.school.slug}/admin`);
+      } catch (error) {
+        // Keep the same key on failure so a retry does not create a duplicate school.
+        showToast({
+          title: 'Could not create school',
+          body: error instanceof ApiError ? error.message : 'Please try again',
+          variant: 'error',
+        });
+      }
       return;
     }
     goNext();
   };
 
+  const slugError = useMemo(() => {
+    if (!slug || slugQuery.isFetching) return undefined;
+    if (slugQuery.isError) return 'Could not check availability — retry in a moment';
+    if (slugQuery.data && !slugQuery.data.available) {
+      return slugQuery.data.reason === 'invalid'
+        ? 'Use lowercase letters, numbers, and hyphens'
+        : 'Slug already in use';
+    }
+    return undefined;
+  }, [slug, slugQuery.data, slugQuery.isFetching, slugQuery.isError]);
+
   return (
     <>
       <AdminPageHeader
         title="Add school"
-        subtitle="Onboarding wizard — UI demo with mock persistence"
+        subtitle="Provision a new school tenant · billing is PKR/seat (negotiated with admin)"
         actions={
           <Link href="/admin/schools">
             <Button label="Cancel" variant="outline" size="sm" />
@@ -119,7 +156,9 @@ export function AdminSchoolOnboardingScreen() {
       <StepIndicator steps={[...WIZARD_STEPS]} currentStep={step} />
 
       <form
-        onSubmit={handleContinue}
+        onSubmit={e => {
+          void handleContinue(e);
+        }}
         className="mt-6 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-6">
         {step === 'info' ? (
           <div className="mx-auto max-w-lg flex flex-col gap-4">
@@ -141,7 +180,7 @@ export function AdminSchoolOnboardingScreen() {
               value={contactEmail}
               onChange={e => setContactEmail(e.target.value)}
               placeholder="principal@school.edu.pk"
-              hint="Invitation email sent after provisioning (future API)."
+              hint="Invitation email sent after provisioning."
             />
           </div>
         ) : null}
@@ -156,7 +195,7 @@ export function AdminSchoolOnboardingScreen() {
                 setSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, ''));
               }}
               hint={`Staff portal: edustation.pk/s/${slug || 'your-school'}/admin`}
-              error={slug && !slugOk ? 'Slug already in use' : undefined}
+              error={slugError}
             />
             {slug && slugOk ? (
               <p className="flex items-center gap-2 text-sm text-[var(--color-success)]">
@@ -204,41 +243,6 @@ export function AdminSchoolOnboardingScreen() {
           </div>
         ) : null}
 
-        {step === 'plan' ? (
-          <div className="grid gap-4 md:grid-cols-3">
-            {planOptions.map(plan => {
-              const selected = selectedPlan === plan.tier;
-              return (
-                <button
-                  key={plan.tier}
-                  type="button"
-                  onClick={() => setSelectedPlan(plan.tier)}
-                  className={cn(
-                    'flex flex-col rounded-xl border p-5 text-left transition-colors',
-                    selected
-                      ? 'border-[var(--color-primary)] bg-[var(--color-primary-light)] ring-2 ring-[var(--color-primary)]'
-                      : 'border-[var(--color-border)] bg-white hover:border-[var(--color-primary)]',
-                  )}>
-                  <span className="text-lg font-bold text-[var(--color-text)]">
-                    {plan.label}
-                  </span>
-                  <span className="mt-1 text-sm text-[var(--color-text-secondary)]">
-                    {plan.priceLabel}
-                  </span>
-                  <span className="mt-2 text-sm font-medium">
-                    Up to {plan.seats.toLocaleString()} seats
-                  </span>
-                  <ul className="mt-3 flex flex-col gap-1 text-sm text-[var(--color-text-secondary)]">
-                    {plan.features.map(f => (
-                      <li key={f}>· {f}</li>
-                    ))}
-                  </ul>
-                </button>
-              );
-            })}
-          </div>
-        ) : null}
-
         <div className="mt-8 flex justify-between border-t border-[var(--color-border)] pt-6">
           <Button
             type="button"
@@ -249,8 +253,8 @@ export function AdminSchoolOnboardingScreen() {
           />
           <Button
             type="submit"
-            label={step === 'plan' ? 'Create school' : 'Continue'}
-            loading={submitting}
+            label={step === 'branding' ? 'Create school' : 'Continue'}
+            loading={createSchool.isPending}
           />
         </div>
       </form>
