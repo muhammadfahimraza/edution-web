@@ -3,64 +3,84 @@
 import { FormEvent, useEffect, useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
-import type { FieldVisit } from '@/mocks/adminF10F17.mock';
+import type { FieldStaffDto } from '@/lib/api/admin-ops';
+import type { AdminSchoolRow } from '@/lib/api/admin-schools';
 
-export const VISIT_SCHOOL_OPTIONS = [
-  'Green Valley International',
-  'Sunrise Academy',
-  'City Model School',
-  'Al-Noor High School',
-  'Beacon House Campus',
-] as const;
-
-export const VISIT_ASSIGNEE_OPTIONS = ['Sara Malik', 'Imran Shah', 'Ayesha Khan'] as const;
+export type AddVisitFormResult = {
+  schoolId: string;
+  schoolName: string;
+  assignedStaffId: string;
+  assigneeName: string;
+  date: string;
+  time: string;
+  purpose: string;
+};
 
 export type AddVisitModalProps = {
   open: boolean;
   defaultDate?: string;
+  schools: AdminSchoolRow[];
+  staff: FieldStaffDto[];
+  saving?: boolean;
   onClose: () => void;
-  onSave: (visit: FieldVisit) => void;
+  onSave: (visit: AddVisitFormResult) => void;
 };
 
 type VisitFormState = {
-  schoolName: string;
+  schoolId: string;
   date: string;
   time: string;
   purpose: string;
-  assignee: string;
+  assignedStaffId: string;
 };
 
-const emptyForm = (defaultDate?: string): VisitFormState => ({
-  schoolName: VISIT_SCHOOL_OPTIONS[0],
+const emptyForm = (
+  defaultDate: string | undefined,
+  schools: AdminSchoolRow[],
+  staff: FieldStaffDto[],
+): VisitFormState => ({
+  schoolId: schools[0]?.id ?? '',
   date: defaultDate ?? '',
   time: '10:00',
   purpose: '',
-  assignee: VISIT_ASSIGNEE_OPTIONS[0],
+  assignedStaffId: staff[0]?.id ?? '',
 });
 
-export function AddVisitModal({ open, defaultDate, onClose, onSave }: AddVisitModalProps) {
-  const [form, setForm] = useState(emptyForm(defaultDate));
+export function AddVisitModal({
+  open,
+  defaultDate,
+  schools,
+  staff,
+  saving,
+  onClose,
+  onSave,
+}: AddVisitModalProps) {
+  const [form, setForm] = useState(emptyForm(defaultDate, schools, staff));
 
   useEffect(() => {
-    if (open) setForm(emptyForm(defaultDate));
-  }, [open, defaultDate]);
+    if (open) setForm(emptyForm(defaultDate, schools, staff));
+  }, [open, defaultDate, schools, staff]);
 
   if (!open) return null;
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault();
-    if (!form.date.trim() || !form.purpose.trim()) return;
+    if (!form.date.trim() || !form.purpose.trim() || !form.schoolId || !form.assignedStaffId) {
+      return;
+    }
+    const school = schools.find(s => s.id === form.schoolId);
+    const assignee = staff.find(s => s.id === form.assignedStaffId);
+    if (!school || !assignee) return;
 
     onSave({
-      id: `v-${Date.now()}`,
-      schoolName: form.schoolName,
+      schoolId: school.id,
+      schoolName: school.name,
+      assignedStaffId: assignee.id,
+      assigneeName: assignee.name,
       date: form.date,
       time: form.time,
       purpose: form.purpose.trim(),
-      assignee: form.assignee,
-      status: 'scheduled',
     });
-    onClose();
   };
 
   return (
@@ -88,14 +108,18 @@ export function AddVisitModal({ open, defaultDate, onClose, onSave }: AddVisitMo
             </label>
             <select
               id="visit-school"
-              value={form.schoolName}
-              onChange={e => setForm(f => ({ ...f, schoolName: e.target.value }))}
+              value={form.schoolId}
+              onChange={e => setForm(f => ({ ...f, schoolId: e.target.value }))}
               className="min-h-12 w-full rounded-lg border border-[var(--color-border)] bg-white px-4 py-2 text-base text-[var(--color-text)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]">
-              {VISIT_SCHOOL_OPTIONS.map(name => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
+              {schools.length === 0 ? (
+                <option value="">No schools</option>
+              ) : (
+                schools.map(s => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))
+              )}
             </select>
           </div>
 
@@ -115,19 +139,25 @@ export function AddVisitModal({ open, defaultDate, onClose, onSave }: AddVisitMo
           />
 
           <div className="flex flex-col gap-1 sm:col-span-2">
-            <label htmlFor="visit-assignee" className="text-sm font-medium text-[var(--color-text)]">
+            <label
+              htmlFor="visit-assignee"
+              className="text-sm font-medium text-[var(--color-text)]">
               Field assessor
             </label>
             <select
               id="visit-assignee"
-              value={form.assignee}
-              onChange={e => setForm(f => ({ ...f, assignee: e.target.value }))}
+              value={form.assignedStaffId}
+              onChange={e => setForm(f => ({ ...f, assignedStaffId: e.target.value }))}
               className="min-h-12 w-full rounded-lg border border-[var(--color-border)] bg-white px-4 py-2 text-base text-[var(--color-text)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[var(--color-primary)]">
-              {VISIT_ASSIGNEE_OPTIONS.map(name => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
+              {staff.length === 0 ? (
+                <option value="">No field staff</option>
+              ) : (
+                staff.map(s => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))
+              )}
             </select>
           </div>
 
@@ -144,7 +174,12 @@ export function AddVisitModal({ open, defaultDate, onClose, onSave }: AddVisitMo
 
         <div className="mt-6 flex justify-end gap-2">
           <Button type="button" label="Cancel" variant="outline" size="sm" onClick={onClose} />
-          <Button type="submit" label="Add visit" size="sm" />
+          <Button
+            type="submit"
+            label={saving ? 'Saving…' : 'Add visit'}
+            size="sm"
+            disabled={saving || schools.length === 0 || staff.length === 0}
+          />
         </div>
       </form>
     </div>

@@ -1,24 +1,39 @@
 import { Badge } from '@/components/ui/Badge';
 import { cn } from '@/lib/utils';
-import type { TeacherHomework } from '@/mocks/teacher.mock';
+
+export type HomeworkCardData = {
+  id: string;
+  title: string;
+  classSection: string;
+  dueDate: string;
+  status: 'draft' | 'published' | 'closed';
+  submittedCount: number;
+  /** When omitted or 0 with unknown roster size, show count-only label. */
+  totalStudents?: number;
+};
 
 export type HomeworkCardProps = {
-  homework: TeacherHomework;
+  homework: HomeworkCardData;
   onClick?: () => void;
   className?: string;
 };
 
-function statusVariant(status: TeacherHomework['status']) {
+function statusVariant(status: HomeworkCardData['status']) {
   if (status === 'published') return 'success' as const;
   if (status === 'draft') return 'neutral' as const;
   return 'warning' as const;
 }
 
 export function HomeworkCard({ homework, onClick, className }: HomeworkCardProps) {
-  const pct =
-    homework.totalStudents > 0
-      ? Math.round((homework.submittedCount / homework.totalStudents) * 100)
-      : 0;
+  const total = homework.totalStudents ?? 0;
+  const hasTotal = total > 0;
+  const pct = hasTotal
+    ? Math.round((homework.submittedCount / total) * 100)
+    : 0;
+
+  const submissionLabel = hasTotal
+    ? `${homework.submittedCount}/${total} submitted (${pct}%)`
+    : `${homework.submittedCount} submitted`;
 
   const inner = (
     <>
@@ -30,7 +45,7 @@ export function HomeworkCard({ homework, onClick, className }: HomeworkCardProps
         {homework.classSection} · Due {homework.dueDate}
       </p>
       <p className="mt-2 text-xs font-medium text-[var(--color-primary)]">
-        {homework.submittedCount}/{homework.totalStudents} submitted ({pct}%)
+        {submissionLabel}
       </p>
     </>
   );

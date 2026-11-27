@@ -10,14 +10,17 @@ import { ReportLayout } from '@/components/analytics/ReportLayout';
 import { Badge } from '@/components/ui/Badge';
 import { downloadCsv } from '@/lib/files/download';
 import { parseAnalyticsFilters } from '@/lib/analytics/queryParams';
-import { getSchoolHomeworkReport } from '@/mocks/analytics/schoolAnalytics.mock';
+import { useHomeworkReportQuery } from '@/hooks/api/useAnalytics';
+import { LoadingBlock } from '@/components/ui/Skeleton';
 
 export function HomeworkReportView({ slug }: { slug: string }) {
   const searchParams = useSearchParams();
   const filters = useMemo(() => parseAnalyticsFilters(searchParams), [searchParams]);
-  const report = getSchoolHomeworkReport(slug, filters);
+  const reportQuery = useHomeworkReportQuery(slug, filters);
+  const report = reportQuery.data;
 
   const exportCsv = () => {
+    if (!report) return;
     downloadCsv(`homework-${slug}.csv`, [
       ['Class', 'Assigned', 'Submitted', 'Graded', 'Completion %'],
       ...report.rows.map(r => [
@@ -30,12 +33,29 @@ export function HomeworkReportView({ slug }: { slug: string }) {
     ]);
   };
 
+  if (reportQuery.isPending) {
+    return (
+      <ReportLayout title="Homework completion" subtitle="Loading…" kpis={[]} slug={slug}>
+        <LoadingBlock />
+      </ReportLayout>
+    );
+  }
+
+  if (reportQuery.isError || !report) {
+    return (
+      <ReportLayout title="Homework completion" subtitle="Error" kpis={[]} slug={slug}>
+        <p className="text-sm text-[var(--color-error)]">Could not load homework report.</p>
+      </ReportLayout>
+    );
+  }
+
   return (
     <ReportLayout
       title="Homework completion"
       subtitle="Trends and class breakdown for the selected period"
       kpis={report.kpis}
       onExport={exportCsv}
+      slug={slug}
     >
       <div className="grid gap-6 lg:grid-cols-2">
         <ChartCard title="Weekly completion trend" subtitle="Average completion rate">
@@ -73,7 +93,11 @@ export function HomeworkReportView({ slug }: { slug: string }) {
                 <Badge
                   label={`${row.completionPct}%`}
                   variant={
-                    row.completionPct >= 80 ? 'success' : row.completionPct >= 60 ? 'warning' : 'error'
+                    row.completionPct >= 80
+                      ? 'success'
+                      : row.completionPct >= 60
+                        ? 'warning'
+                        : 'error'
                   }
                 />
               ),

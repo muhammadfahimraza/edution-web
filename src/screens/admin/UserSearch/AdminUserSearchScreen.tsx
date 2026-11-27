@@ -8,11 +8,20 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { useToast } from '@/components/ui/Toast';
-import { useDemoSession } from '@/lib/demo-session/DemoSessionProvider';
-import type { PlatformUser } from '@/mocks/adminF4F9.mock';
+import {
+  useAdminUserSearchQuery,
+  usePatchAdminStaffMutation,
+} from '@/hooks/api/useAdminOps';
+import { ApiError } from '@/lib/api/client';
+import type { AdminUserDto } from '@/lib/api/admin-ops';
 
-function roleLabel(role: PlatformUser['role']) {
-  return role.replace('_', ' ');
+function roleLabel(role: AdminUserDto['role']) {
+  return String(role).replace(/_/g, ' ');
+}
+
+function isStaffUser(user: AdminUserDto) {
+  if (user.isStaff || user.staffId) return true;
+  return ['teacher', 'principal', 'school_admin', 'field'].includes(user.role);
 }
 
 /**
@@ -20,23 +29,41 @@ function roleLabel(role: PlatformUser['role']) {
  */
 export function AdminUserSearchScreen() {
   const { showToast } = useToast();
-  const { platformUsers, setPlatformUserStatus } = useDemoSession();
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
+  const debounced = query.trim();
 
-  const results = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) {
-      return platformUsers;
-    }
-    return platformUsers.filter(
-      u =>
-        u.name.toLowerCase().includes(q) ||
-        u.email.toLowerCase().includes(q) ||
-        (u.schoolName?.toLowerCase().includes(q) ?? false),
+  const searchQuery = useAdminUserSearchQuery(debounced, true);
+  const patchStaff = usePatchAdminStaffMutation();
+
+  const results = searchQuery.data?.users ?? [];
+  const selected = useMemo(
+    () => (selectedId ? results.find(u => u.id === selectedId) : undefined),
+    [results, selectedId],
+  );
+
+  const toggleSuspend = (user: AdminUserDto) => {
+    const staffId = user.staffId ?? user.id;
+    const nextActive = user.status !== 'active';
+    patchStaff.mutate(
+      { id: staffId, isActive: nextActive },
+      {
+        onSuccess: () => {
+          showToast({
+            title: nextActive ? 'User reactivated' : 'User suspended',
+            body: user.name,
+          });
+        },
+        onError: err => {
+          showToast({
+            title: 'Update failed',
+            body: err instanceof ApiError ? err.message : 'Could not update user',
+            variant: 'error',
+          });
+        },
+      },
     );
-  }, [query, platformUsers]);
-  const selected = selectedId ? platformUsers.find(u => u.id === selectedId) : undefined;
+  };
 
   return (
     <>
@@ -51,53 +78,65 @@ export function AdminUserSearchScreen() {
           placeholder="Name, email, phone, user ID, school…"
           value={query}
           onChange={e => setQuery(e.target.value)}
-          hint={`${results.length} result${results.length === 1 ? '' : 's'}`}
+          hint={
+            searchQuery.isFetching
+              ? 'Searching…'
+              : `${results.length} result${results.length === 1 ? '' : 's'}`
+          }
         />
       </div>
 
-      <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
-        <DataTable
-          data={results}
-          keyExtractor={row => row.id}
-          emptyMessage="No users found. Try a different query."
-          columns={[
-            {
-              key: 'name',
-              header: 'Name',
-              render: row => (
-                <button
-                  type="button"
-                  className="text-left font-medium text-[var(--color-primary)] hover:underline"
-                  onClick={() => setSelectedId(row.id)}>
-                  {row.name}
-                </button>
-              ),
-            },
-            { key: 'email', header: 'Email', render: row => row.email },
-            { key: 'phone', header: 'Phone', render: row => row.phone },
-            {
-              key: 'role',
-              header: 'Role',
-              render: row => <Badge label={roleLabel(row.role)} variant="primary" />,
-            },
-            {
-              key: 'school',
-              header: 'School',
-              render: row => row.schoolName ?? '—',
-            },
-            {
-              key: 'status',
-              header: 'Status',
-              render: row => (
-                <Badge
-                  label={row.status}
-                  variant={row.status === 'active' ? 'success' : 'error'}
-                />
-              ),
-            },
-          ]}
-        />
-      </div>
+      {searchQuery.isError ? (
+        <p className="text-sm text-[var(--color-error)]">Could not search users.</p>
+      ) : (
+        <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
+          <DataTable
+            data={results}
+            keyExtractor={row => row.id}
+            emptyMessage={
+              searchQuery.isPending
+                ? 'Searching…'
+                : 'No users found. Try a different query.'
+            }
+            columns={[
+              {
+                key: 'name',
+                header: 'Name',
+                render: row => (
+                  <button
+                    type="button"
+                    className="text-left font-medium text-[var(--color-primary)] hover:underline"
+                    onClick={() => setSelectedId(row.id)}>
+                    {row.name}
+                  </button>
+                ),
+              },
+              { key: 'email', header: 'Email', render: row => row.email },
+              { key: 'phone', header: 'Phone', render: row => row.phone },
+              {
+                key: 'role',
+                header: 'Role',
+                render: row => <Badge label={roleLabel(row.role)} variant="primary" />,
+              },
+              {
+                key: 'school',
+                header: 'School',
+                render: row => row.schoolName ?? '—',
+              },
+              {
+                key: 'status',
+                header: 'Status',
+                render: row => (
+                  <Badge
+                    label={row.status}
+                    variant={row.status === 'active' ? 'success' : 'error'}
+                  />
+                ),
+              },
+            ]}
+          />
+        </div>
+      )}
 
       <SideDrawer
         open={!!selected}
@@ -105,28 +144,14 @@ export function AdminUserSearchScreen() {
         title={selected?.name ?? ''}
         subtitle={selected ? `User ${selected.id}` : undefined}
         footer={
-          selected ? (
+          selected && isStaffUser(selected) ? (
             <div className="flex gap-2">
               <Button
                 label={selected.status === 'active' ? 'Suspend user' : 'Reactivate'}
                 variant="outline"
                 size="sm"
-                onClick={() => {
-                  const next = selected.status === 'active' ? 'suspended' : 'active';
-                  setPlatformUserStatus(selected.id, next);
-                  showToast({
-                    title: next === 'suspended' ? 'User suspended' : 'User reactivated',
-                    body: selected.name,
-                  });
-                }}
-              />
-              <Button
-                label="View audit log"
-                variant="ghost"
-                size="sm"
-                onClick={() =>
-                  showToast({ title: 'Audit log', body: 'Full audit trail opens in production.', variant: 'info' })
-                }
+                disabled={patchStaff.isPending}
+                onClick={() => toggleSuspend(selected)}
               />
             </div>
           ) : undefined

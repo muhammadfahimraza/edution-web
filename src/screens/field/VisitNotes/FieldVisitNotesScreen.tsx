@@ -6,8 +6,13 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/Button';
 import { Textarea } from '@/components/ui/Textarea';
 import { useToast } from '@/components/ui/Toast';
+import {
+  useCompleteFieldVisitMutation,
+  useFieldVisitQuery,
+} from '@/hooks/api/useField';
+import { ApiError } from '@/lib/api/client';
 import { readFileAsDataUrl } from '@/lib/files/readImagePreview';
-import { getVisitById } from '@/mocks/field.mock';
+import { LoadingBlock } from '@/components/ui/Skeleton';
 
 type VisitPhoto = {
   id: string;
@@ -19,11 +24,19 @@ type VisitPhoto = {
 export function FieldVisitNotesScreen({ slug, visitId }: { slug: string; visitId: string }) {
   const router = useRouter();
   const { showToast } = useToast();
-  const visit = getVisitById(visitId);
+  const visitQuery = useFieldVisitQuery(visitId);
+  const completeVisit = useCompleteFieldVisitMutation(visitId);
+  const visit = visitQuery.data;
   const [notes, setNotes] = useState('');
   const [photos, setPhotos] = useState<VisitPhoto[]>([]);
 
-  if (!visit) return <p className="text-sm text-[var(--color-error)]">Visit not found.</p>;
+  if (visitQuery.isPending) {
+    return <LoadingBlock />;
+  }
+
+  if (visitQuery.isError || !visit) {
+    return <p className="text-sm text-[var(--color-error)]">Visit not found.</p>;
+  }
 
   const addPhoto = async (file: File) => {
     const previewUrl = await readFileAsDataUrl(file);
@@ -34,17 +47,41 @@ export function FieldVisitNotesScreen({ slug, visitId }: { slug: string; visitId
   };
 
   const complete = () => {
-    showToast({
-      title: 'Visit completed',
-      body: `${photos.length} photo(s) queued for sync with field HQ.`,
-    });
-    router.push(`/s/${slug}/field`);
+    if (!notes.trim()) return;
+    completeVisit.mutate(
+      {
+        notes: notes.trim(),
+        // Local preview names as placeholders until storage upload is wired
+        photoPaths: photos.map(p => p.name),
+      },
+      {
+        onSuccess: () => {
+          showToast({
+            title: 'Visit completed',
+            body:
+              photos.length > 0
+                ? `${photos.length} photo(s) recorded with visit notes.`
+                : 'Notes saved.',
+          });
+          router.push(`/s/${slug}/field`);
+        },
+        onError: err => {
+          showToast({
+            title: 'Could not complete visit',
+            body: err instanceof ApiError ? err.message : 'Request failed',
+            variant: 'error',
+          });
+        },
+      },
+    );
   };
 
   return (
     <>
       <header className="mb-4">
-        <p className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-secondary)]">Visit notes</p>
+        <p className="text-xs font-medium uppercase tracking-wide text-[var(--color-text-secondary)]">
+          Visit notes
+        </p>
         <h1 className="text-xl font-bold">{visit.schoolName}</h1>
       </header>
 
@@ -89,7 +126,13 @@ export function FieldVisitNotesScreen({ slug, visitId }: { slug: string; visitId
         </div>
       </div>
 
-      <Button label="Complete visit" fullWidth className="mt-4" onClick={complete} disabled={!notes.trim()} />
+      <Button
+        label={completeVisit.isPending ? 'Completing…' : 'Complete visit'}
+        fullWidth
+        className="mt-4"
+        onClick={complete}
+        disabled={!notes.trim() || completeVisit.isPending}
+      />
       <Link
         href={`/s/${slug}/field/visits/${visitId}/classes`}
         className="mt-3 block text-center text-sm text-[var(--color-text-secondary)] hover:underline">

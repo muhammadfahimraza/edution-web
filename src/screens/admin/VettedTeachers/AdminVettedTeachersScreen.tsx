@@ -1,33 +1,43 @@
 'use client';
 
-import { FormEvent, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { DataTable } from '@/components/admin/DataTable';
 import { SideDrawer } from '@/components/admin/SideDrawer';
 import { AdminPageHeader } from '@/components/layout/admin/AdminPageHeader';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
-import { Textarea } from '@/components/ui/Textarea';
-import {
-  getVettedTeacherById,
-  mockVettedTeachers,
-  type VettedTeacher,
-} from '@/mocks/adminF4F9.mock';
 import { useToast } from '@/components/ui/Toast';
+import {
+  listAdminTeachers,
+  patchAdminStaffUser,
+  type AdminTeacherDto,
+} from '@/lib/api/admin-ops';
 
-/**
- * F8 — Vetted teachers CRUD table + profile drawer
- */
+const KEY = ['admin', 'teachers'] as const;
+
+/** F8 — Platform teacher directory (live): every teacher across all schools. */
 export function AdminVettedTeachersScreen() {
   const { showToast } = useToast();
-  const [teachers, setTeachers] = useState(mockVettedTeachers);
+  const qc = useQueryClient();
   const [query, setQuery] = useState('');
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [showAdd, setShowAdd] = useState(false);
-  const [formName, setFormName] = useState('');
-  const [formEmail, setFormEmail] = useState('');
-  const [formSubjects, setFormSubjects] = useState('');
-  const [formBio, setFormBio] = useState('');
+
+  const teachersQuery = useQuery({ queryKey: KEY, queryFn: listAdminTeachers });
+  const teachers = teachersQuery.data?.teachers ?? [];
+
+  const toggle = useMutation({
+    mutationFn: (t: AdminTeacherDto) => patchAdminStaffUser(t.id, { isActive: !t.isActive }),
+    onSuccess: (_res, t) => {
+      qc.invalidateQueries({ queryKey: KEY });
+      showToast({
+        title: t.isActive ? `${t.name} deactivated` : `${t.name} reactivated`,
+        variant: 'success',
+      });
+    },
+    onError: () => showToast({ title: 'Could not update teacher', variant: 'error' }),
+  });
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -36,59 +46,24 @@ export function AdminVettedTeachersScreen() {
       t =>
         t.name.toLowerCase().includes(q) ||
         t.email.toLowerCase().includes(q) ||
+        t.schoolName.toLowerCase().includes(q) ||
         t.subjects.some(s => s.toLowerCase().includes(q)),
     );
   }, [query, teachers]);
 
-  const selected = selectedId ? getVettedTeacherById(selectedId) : undefined;
-  const drawerTeacher = selectedId
-    ? teachers.find(t => t.id === selectedId)
-    : undefined;
-
-  const toggleVerified = (id: string) => {
-    setTeachers(prev =>
-      prev.map(t => (t.id === id ? { ...t, verified: !t.verified } : t)),
-    );
-  };
-
-  const handleAdd = (e: FormEvent) => {
-    e.preventDefault();
-    if (!formName.trim() || !formEmail.includes('@')) {
-      showToast({ title: 'Name and valid email required', variant: 'error' });
-      return;
-    }
-    const newTeacher: VettedTeacher = {
-      id: `vt-${Date.now()}`,
-      name: formName.trim(),
-      email: formEmail.trim(),
-      subjects: formSubjects.split(',').map(s => s.trim()).filter(Boolean),
-      verified: false,
-      schoolsServed: 0,
-      rating: 0,
-      bio: formBio.trim() || 'New vetted teacher profile.',
-      joinedAt: 'May 2026',
-    };
-    setTeachers(prev => [newTeacher, ...prev]);
-    setShowAdd(false);
-    setFormName('');
-    setFormEmail('');
-    setFormSubjects('');
-    setFormBio('');
-    setSelectedId(newTeacher.id);
-  };
+  const selected = selectedId ? teachers.find(t => t.id === selectedId) : undefined;
 
   return (
     <>
       <AdminPageHeader
-        title="Vetted teachers"
-        subtitle="Platform-wide educator pool for cross-school content"
-        actions={<Button label="Add teacher" size="sm" onClick={() => setShowAdd(true)} />}
+        title="Teachers"
+        subtitle={`Educators across all schools${teachers.length ? ` · ${teachers.length} total` : ''}`}
       />
 
       <div className="mb-4 max-w-md">
         <Input
           label="Search"
-          placeholder="Name, email, subject…"
+          placeholder="Name, email, school, subject…"
           value={query}
           onChange={e => setQuery(e.target.value)}
         />
@@ -98,7 +73,7 @@ export function AdminVettedTeachersScreen() {
         <DataTable
           data={filtered}
           keyExtractor={row => row.id}
-          emptyMessage="No vetted teachers match."
+          emptyMessage={teachersQuery.isLoading ? 'Loading teachers…' : 'No teachers match.'}
           columns={[
             {
               key: 'name',
@@ -113,30 +88,22 @@ export function AdminVettedTeachersScreen() {
               ),
             },
             { key: 'email', header: 'Email', render: row => row.email },
+            { key: 'school', header: 'School', render: row => row.schoolName },
             {
               key: 'subjects',
               header: 'Subjects',
-              render: row => row.subjects.join(', '),
+              render: row => (row.subjects.length ? row.subjects.join(', ') : '—'),
             },
+            { key: 'classes', header: 'Classes', render: row => row.classes.length },
             {
-              key: 'verified',
-              header: 'Verified',
+              key: 'status',
+              header: 'Status',
               render: row => (
                 <Badge
-                  label={row.verified ? 'Yes' : 'Pending'}
-                  variant={row.verified ? 'success' : 'warning'}
+                  label={row.isActive ? 'Active' : 'Inactive'}
+                  variant={row.isActive ? 'success' : 'warning'}
                 />
               ),
-            },
-            {
-              key: 'schools',
-              header: 'Schools',
-              render: row => row.schoolsServed,
-            },
-            {
-              key: 'rating',
-              header: 'Rating',
-              render: row => (row.rating > 0 ? row.rating.toFixed(1) : '—'),
             },
             {
               key: 'actions',
@@ -144,9 +111,10 @@ export function AdminVettedTeachersScreen() {
               render: row => (
                 <button
                   type="button"
-                  className="text-sm font-medium text-[var(--color-primary)] hover:underline"
-                  onClick={() => toggleVerified(row.id)}>
-                  {row.verified ? 'Revoke' : 'Verify'}
+                  disabled={toggle.isPending}
+                  className="text-sm font-medium text-[var(--color-primary)] hover:underline disabled:opacity-50"
+                  onClick={() => toggle.mutate(row)}>
+                  {row.isActive ? 'Deactivate' : 'Reactivate'}
                 </button>
               ),
             },
@@ -155,87 +123,63 @@ export function AdminVettedTeachersScreen() {
       </div>
 
       <SideDrawer
-        open={!!drawerTeacher}
+        open={!!selected}
         onClose={() => setSelectedId(null)}
-        title={drawerTeacher?.name ?? ''}
+        title={selected?.name ?? ''}
         subtitle="Teacher profile"
         footer={
-          drawerTeacher ? (
+          selected ? (
             <Button
-              label={drawerTeacher.verified ? 'Revoke verification' : 'Mark verified'}
+              label={selected.isActive ? 'Deactivate account' : 'Reactivate account'}
               variant="outline"
               fullWidth
-              onClick={() => toggleVerified(drawerTeacher.id)}
+              onClick={() => toggle.mutate(selected)}
             />
           ) : undefined
         }>
-        {drawerTeacher ? (
+        {selected ? (
           <div className="flex flex-col gap-4 text-sm">
-            <p className="text-[var(--color-text-secondary)]">{drawerTeacher.email}</p>
+            <p className="text-[var(--color-text-secondary)]">{selected.email}</p>
             <div className="flex flex-wrap gap-1">
-              {drawerTeacher.subjects.map(s => (
-                <Badge key={s} label={s} variant="neutral" />
-              ))}
+              {selected.subjects.length ? (
+                selected.subjects.map(s => <Badge key={s} label={s} variant="neutral" />)
+              ) : (
+                <span className="text-[var(--color-text-secondary)]">No subjects listed</span>
+              )}
             </div>
-            <p>{drawerTeacher.bio}</p>
             <dl className="grid grid-cols-2 gap-3">
               <div>
-                <dt className="text-[var(--color-text-secondary)]">Schools served</dt>
-                <dd className="font-semibold">{drawerTeacher.schoolsServed}</dd>
+                <dt className="text-[var(--color-text-secondary)]">School</dt>
+                <dd className="font-semibold">{selected.schoolName}</dd>
               </div>
               <div>
-                <dt className="text-[var(--color-text-secondary)]">Rating</dt>
+                <dt className="text-[var(--color-text-secondary)]">Classes</dt>
                 <dd className="font-semibold">
-                  {drawerTeacher.rating > 0 ? drawerTeacher.rating : 'N/A'}
+                  {selected.classes.length ? selected.classes.join(', ') : 'None assigned'}
                 </dd>
               </div>
               <div>
                 <dt className="text-[var(--color-text-secondary)]">Joined</dt>
-                <dd className="font-semibold">{drawerTeacher.joinedAt}</dd>
+                <dd className="font-semibold">
+                  {new Date(selected.joinedAt).toLocaleDateString('en-GB', {
+                    day: 'numeric',
+                    month: 'short',
+                    year: 'numeric',
+                  })}
+                </dd>
               </div>
               <div>
                 <dt className="text-[var(--color-text-secondary)]">Status</dt>
                 <dd>
                   <Badge
-                    label={drawerTeacher.verified ? 'Verified' : 'Pending'}
-                    variant={drawerTeacher.verified ? 'success' : 'warning'}
+                    label={selected.isActive ? 'Active' : 'Inactive'}
+                    variant={selected.isActive ? 'success' : 'warning'}
                   />
                 </dd>
               </div>
             </dl>
           </div>
         ) : null}
-      </SideDrawer>
-
-      <SideDrawer
-        open={showAdd}
-        onClose={() => setShowAdd(false)}
-        title="Add vetted teacher"
-        footer={
-          <Button
-            label="Save teacher"
-            fullWidth
-            type="submit"
-            form="add-teacher-form"
-          />
-        }>
-        <form id="add-teacher-form" onSubmit={handleAdd} className="flex flex-col gap-4">
-          <Input label="Full name" value={formName} onChange={e => setFormName(e.target.value)} required />
-          <Input
-            label="Email"
-            type="email"
-            value={formEmail}
-            onChange={e => setFormEmail(e.target.value)}
-            required
-          />
-          <Input
-            label="Subjects"
-            value={formSubjects}
-            onChange={e => setFormSubjects(e.target.value)}
-            hint="Comma-separated, e.g. Math, Physics"
-          />
-          <Textarea label="Bio" value={formBio} onChange={e => setFormBio(e.target.value)} rows={4} />
-        </form>
       </SideDrawer>
     </>
   );

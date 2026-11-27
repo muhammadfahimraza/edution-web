@@ -3,6 +3,7 @@ import { mockAdminSchools } from './adminPlatform.mock';
 export type SchoolBranding = {
   primaryColor: string;
   displayName: string;
+  logoUrl?: string | null;
 };
 
 export type SchoolKpi = {

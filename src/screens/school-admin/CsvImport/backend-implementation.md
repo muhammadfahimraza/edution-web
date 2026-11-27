@@ -1,40 +1,18 @@
 # Backend implementation — G7 CSV import wizard
 
 ## Overview
-Upload → map → preview → confirm import. Route: `/s/{slug}/admin/import`.
+Upload → map → preview → confirm at `/s/{slug}/admin/import`.
 
-## User actions (UI → future API)
-| UI action | Trigger | Expected behavior |
-|-----------|---------|-------------------|
-| Load screen | Page mount | Fetch scoped data for authenticated role |
-| Primary CTA | Button / form submit | Persist change and refresh list/detail |
-| Filters / tabs | Control change | Re-query with filter params |
+## API endpoints
+| Method | Path | Notes |
+|--------|------|-------|
+| POST | `/schools/{slug}/import/students` | Body: `{ rows: Record<string,string>[], filename? }`. Expected mapped keys: `student_id`, `full_name`, `grade`, `section`, `parent_phone`, `date_of_birth` |
+| GET | `/schools/{slug}/import/jobs` | Optional job history |
 
-## Data requirements
-### Reads
-- Role-scoped GET for list/detail entities shown on this screen
-- Pagination, search, and sort query params where table/filters exist
+Import response `job` includes `successCount`, `warningCount`, `errorCount`. Phone/parent issues can create parent-phone exceptions; hard failures land in import errors.
 
-### Writes
-- POST/PATCH/DELETE for create, update, toggle, or workflow actions triggered in UI
+## Auth
+School admin (or platform) for the school slug.
 
-## API endpoints (proposed)
-| Method | Path | Request | Response | Errors |
-|--------|------|---------|----------|--------|
-| GET | Screen-specific collection or detail | Query/body per entity | JSON payload | 401, 403, 404 |
-
-## Auth & permissions
-- **Role:** School admin
-- Tenant scoped by school `slug` where applicable
-
-## Real-time / jobs
-Optional push or websocket updates for queues/inboxes; background jobs for imports/exports.
-
-## Edge cases
-Empty lists, not found, validation errors, rate limits, offline sync (field assessor).
-
-## Dependencies
-Adjacent screens in the same portal; shared components (DataTable, TicketThread, etc.).
-
-## Open questions
-Product rules for validation, retention, and cross-portal visibility to confirm before backend build.
+## Client
+`importStudents` via `useImportStudentsMutation`; template CSV downloaded client-side.

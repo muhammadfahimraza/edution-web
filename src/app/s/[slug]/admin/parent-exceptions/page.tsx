@@ -1,5 +1,10 @@
 import { SchoolAdminParentExceptionsScreen } from '@/screens/school-admin/ParentExceptions/SchoolAdminParentExceptionsScreen';
 
-export default function SchoolAdminParentExceptionsPage() {
-  return <SchoolAdminParentExceptionsScreen />;
+type PageProps = {
+  params: Promise<{ slug: string }>;
+};
+
+export default async function SchoolAdminParentExceptionsPage({ params }: PageProps) {
+  const { slug } = await params;
+  return <SchoolAdminParentExceptionsScreen slug={slug} />;
 }

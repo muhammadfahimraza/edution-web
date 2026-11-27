@@ -1,5 +1,17 @@
 This is a [Next.js](https://nextjs.org) project bootstrapped with [`create-next-app`](https://nextjs.org/docs/app/api-reference/cli/create-next-app).
 
+## Data fetching (TanStack Query)
+
+Server state (API caching, retries, invalidation) uses **TanStack Query** — not bare `fetch` in screens and not Redux/RTK Query.
+
+- Provider: `src/components/providers/QueryProvider.tsx`
+- Query client defaults: `src/lib/query/query-client.ts`
+- Hierarchical keys: `src/lib/query/keys.ts`
+- Feature hooks: `src/hooks/api/*` (e.g. `useAuth.ts`)
+- HTTP client: `src/lib/api/client.ts` (Bearer attach + 401 refresh retry)
+
+New modules should add API functions under `src/lib/api/`, keys under `queryKeys`, and hooks under `src/hooks/api/`. Screens consume hooks only.
+
 ## Getting Started
 
 First, run the development server:

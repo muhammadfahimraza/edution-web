@@ -29,6 +29,16 @@ function PeriodCell({
   day: TimetableDay;
 }) {
   if (!cell) {
+    if (editable) {
+      return (
+        <button
+          type="button"
+          onClick={() => onCellClick?.(period, day, undefined)}
+          className="flex min-h-[56px] w-full items-center justify-center rounded-lg border border-dashed border-[var(--color-border)] bg-[var(--color-background)]/50 text-xs font-medium text-[var(--color-text-secondary)] hover:border-[var(--color-primary)] hover:text-[var(--color-primary)]">
+          + Add
+        </button>
+      );
+    }
     return (
       <div className="min-h-[56px] rounded-lg border border-dashed border-[var(--color-border)] bg-[var(--color-background)]/50" />
     );

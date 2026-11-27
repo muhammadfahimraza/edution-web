@@ -141,6 +141,9 @@ export type TimetableCell = {
   subject: string;
   teacher: string;
   room: string;
+  /** Live rows only */
+  id?: string;
+  teacherId?: string | null;
 };
 
 export type TimetablePeriod = {
@@ -233,6 +236,8 @@ export function getSeatUsage(slug: string): SeatUsageSnapshot {
 // —— G12 School settings ——
 
 export type ChatPolicySettings = {
+  studentsCanSend: boolean;
+  parentsCanSend: boolean;
   parentTeacherChat: boolean;
   studentFileAttachments: boolean;
   voiceNotes: boolean;
@@ -255,18 +260,46 @@ export const timezoneOptions = [
 export const defaultSchoolSettings: SchoolSettings = {
   timezone: 'Asia/Karachi',
   chat: {
+    studentsCanSend: true,
+    parentsCanSend: true,
     parentTeacherChat: true,
     studentFileAttachments: true,
-    voiceNotes: false,
-    externalLinks: false,
-    moderationAutoFlag: true,
+    voiceNotes: true,
+    externalLinks: true,
+    moderationAutoFlag: false,
   },
 };
 
-export const chatPolicyLabels: Record<keyof ChatPolicySettings, { label: string; description: string }> = {
-  parentTeacherChat: { label: 'Parent–teacher chat', description: 'Allow parents to message teachers directly' },
-  studentFileAttachments: { label: 'Student file attachments', description: 'Students can attach images and PDFs in class chat' },
-  voiceNotes: { label: 'Voice notes', description: 'Allow voice message recording in chat' },
-  externalLinks: { label: 'External links', description: 'Allow sharing URLs in chat channels' },
-  moderationAutoFlag: { label: 'Auto-moderation', description: 'Automatically flag messages for review' },
+export const chatPolicyLabels: Record<
+  keyof ChatPolicySettings,
+  { label: string; description: string }
+> = {
+  studentsCanSend: {
+    label: 'Students can send',
+    description: 'Allow students to post in class chat',
+  },
+  parentsCanSend: {
+    label: 'Parents can send',
+    description: 'Allow parents to post in their children’s class channels',
+  },
+  parentTeacherChat: {
+    label: 'Parent–teacher chat',
+    description: 'Allow parents to message teachers in class channels',
+  },
+  studentFileAttachments: {
+    label: 'Student file attachments',
+    description: 'Students can attach images and PDFs in class chat',
+  },
+  voiceNotes: {
+    label: 'Voice notes',
+    description: 'Allow voice message recording in chat',
+  },
+  externalLinks: {
+    label: 'External links',
+    description: 'Allow sharing URLs in chat channels',
+  },
+  moderationAutoFlag: {
+    label: 'Auto-moderation',
+    description: 'Automatically flag suspicious messages for review',
+  },
 };

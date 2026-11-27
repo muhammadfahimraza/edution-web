@@ -6,9 +6,17 @@ import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { AppIcon } from '@/components/ui/AppIcon';
 import { useToast } from '@/components/ui/Toast';
-import { mockFieldVisits, type FieldVisit } from '@/mocks/adminF10F17.mock';
+import {
+  useAdminVisitsQuery,
+  useCreateAdminVisitMutation,
+  useFieldStaffQuery,
+} from '@/hooks/api/useAdminOps';
+import { useAdminSchoolsQuery } from '@/hooks/api/useAdminSchools';
+import { ApiError } from '@/lib/api/client';
+import type { AdminVisitDto } from '@/lib/api/admin-ops';
 import { cn } from '@/lib/utils';
-import { AddVisitModal } from './AddVisitModal';
+import { AddVisitModal, type AddVisitFormResult } from './AddVisitModal';
+import { LoadingBlock } from '@/components/ui/Skeleton';
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
@@ -20,13 +28,13 @@ function getFirstWeekday(year: number, month: number) {
   return new Date(year, month, 1).getDay();
 }
 
-function statusVariant(status: FieldVisit['status']) {
+function statusVariant(status: AdminVisitDto['status']) {
   if (status === 'completed') return 'success' as const;
   if (status === 'cancelled') return 'error' as const;
   return 'primary' as const;
 }
 
-function statusDotClass(status: FieldVisit['status']) {
+function statusDotClass(status: AdminVisitDto['status']) {
   if (status === 'completed') return 'bg-emerald-500';
   if (status === 'cancelled') return 'bg-[var(--color-text-secondary)]/50';
   return 'bg-[var(--color-primary)]';
@@ -36,16 +44,29 @@ function isSameDay(a: Date, y: number, m: number, d: number) {
   return a.getFullYear() === y && a.getMonth() === m && a.getDate() === d;
 }
 
+function toIsoScheduledAt(date: string, time: string) {
+  const t = time.length === 5 ? `${time}:00` : time;
+  return `${date}T${t}`;
+}
+
 /** F12 — Visit schedule */
 export function AdminVisitScheduleScreen() {
   const { showToast } = useToast();
   const today = useMemo(() => new Date(), []);
   const [year, setYear] = useState(today.getFullYear());
   const [month, setMonth] = useState(today.getMonth());
-  const [visits, setVisits] = useState<FieldVisit[]>(mockFieldVisits);
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
   const [addOpen, setAddOpen] = useState(false);
   const [addDefaultDate, setAddDefaultDate] = useState<string | undefined>();
+
+  const visitsQuery = useAdminVisitsQuery();
+  const schoolsQuery = useAdminSchoolsQuery();
+  const staffQuery = useFieldStaffQuery();
+  const createVisit = useCreateAdminVisitMutation();
+
+  const visits = visitsQuery.data?.visits ?? [];
+  const schools = schoolsQuery.data?.schools ?? [];
+  const staff = staffQuery.data?.staff ?? [];
 
   const monthLabel = new Date(year, month, 1).toLocaleString('en-US', {
     month: 'long',
@@ -54,7 +75,7 @@ export function AdminVisitScheduleScreen() {
   const monthPrefix = `${year}-${String(month + 1).padStart(2, '0')}`;
 
   const visitsByDate = useMemo(() => {
-    const map = new Map<string, FieldVisit[]>();
+    const map = new Map<string, AdminVisitDto[]>();
     for (const v of visits) {
       const list = map.get(v.date) ?? [];
       list.push(v);
@@ -64,7 +85,10 @@ export function AdminVisitScheduleScreen() {
   }, [visits]);
 
   const monthVisits = useMemo(
-    () => visits.filter(v => v.date.startsWith(monthPrefix)).sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time)),
+    () =>
+      visits
+        .filter(v => v.date.startsWith(monthPrefix))
+        .sort((a, b) => a.date.localeCompare(b.date) || a.time.localeCompare(b.time)),
     [visits, monthPrefix],
   );
 
@@ -108,18 +132,37 @@ export function AdminVisitScheduleScreen() {
     setAddOpen(true);
   };
 
-  const handleAddVisit = (visit: FieldVisit) => {
-    setVisits(prev => [...prev, visit]);
-    const [y, m] = visit.date.split('-').map(Number);
-    if (y && m) {
-      setYear(y);
-      setMonth(m - 1);
-    }
-    setSelectedDate(visit.date);
-    showToast({
-      title: 'Visit scheduled',
-      body: `${visit.schoolName} on ${visit.date} at ${visit.time}`,
-    });
+  const handleAddVisit = (form: AddVisitFormResult) => {
+    createVisit.mutate(
+      {
+        schoolId: form.schoolId,
+        assignedStaffId: form.assignedStaffId,
+        scheduledAt: toIsoScheduledAt(form.date, form.time),
+        purpose: form.purpose,
+      },
+      {
+        onSuccess: visit => {
+          setAddOpen(false);
+          const [y, m] = visit.date.split('-').map(Number);
+          if (y && m) {
+            setYear(y);
+            setMonth(m - 1);
+          }
+          setSelectedDate(visit.date);
+          showToast({
+            title: 'Visit scheduled',
+            body: `${visit.schoolName} on ${visit.date} at ${visit.time}`,
+          });
+        },
+        onError: err => {
+          showToast({
+            title: 'Could not schedule visit',
+            body: err instanceof ApiError ? err.message : 'Request failed',
+            variant: 'error',
+          });
+        },
+      },
+    );
   };
 
   return (
@@ -129,6 +172,12 @@ export function AdminVisitScheduleScreen() {
         subtitle="Plan and track field assessor visits across schools"
         actions={<Button label="Add visit" size="sm" onClick={() => openAddVisit()} />}
       />
+
+      {visitsQuery.isPending ? (
+        <LoadingBlock />
+      ) : visitsQuery.isError ? (
+        <p className="mb-4 text-sm text-[var(--color-error)]">Could not load visit schedule.</p>
+      ) : null}
 
       <div className="mb-6 grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {[
@@ -144,8 +193,12 @@ export function AdminVisitScheduleScreen() {
               <AppIcon name={stat.icon} size={20} />
             </span>
             <div>
-              <p className="text-2xl font-bold tabular-nums text-[var(--color-text)]">{stat.value}</p>
-              <p className="text-xs font-medium text-[var(--color-text-secondary)]">{stat.label}</p>
+              <p className="text-2xl font-bold tabular-nums text-[var(--color-text)]">
+                {stat.value}
+              </p>
+              <p className="text-xs font-medium text-[var(--color-text-secondary)]">
+                {stat.label}
+              </p>
             </div>
           </div>
         ))}
@@ -209,7 +262,9 @@ export function AdminVisitScheduleScreen() {
                   <button
                     key={dateKey}
                     type="button"
-                    onClick={() => setSelectedDate(current => (current === dateKey ? null : dateKey))}
+                    onClick={() =>
+                      setSelectedDate(current => (current === dateKey ? null : dateKey))
+                    }
                     onDoubleClick={() => openAddVisit(dateKey)}
                     className={cn(
                       'group flex min-h-[5.5rem] flex-col rounded-xl border p-2 text-left transition-all',
@@ -234,7 +289,9 @@ export function AdminVisitScheduleScreen() {
                           key={v.id}
                           className="flex items-center gap-1 truncate rounded-md bg-white/80 px-1.5 py-0.5 text-[10px] font-medium text-[var(--color-text)] shadow-sm"
                           title={`${v.time} · ${v.schoolName}`}>
-                          <span className={cn('size-1.5 shrink-0 rounded-full', statusDotClass(v.status))} />
+                          <span
+                            className={cn('size-1.5 shrink-0 rounded-full', statusDotClass(v.status))}
+                          />
                           <span className="truncate">{v.time}</span>
                         </li>
                       ))}
@@ -263,23 +320,36 @@ export function AdminVisitScheduleScreen() {
                   {label}
                 </span>
               ))}
-              <span className="text-[var(--color-text-secondary)]">· Double-click a day to add a visit</span>
+              <span className="text-[var(--color-text-secondary)]">
+                · Double-click a day to add a visit
+              </span>
             </div>
           </div>
         </section>
 
         <section className="flex flex-col rounded-2xl border border-[var(--color-border)] bg-white shadow-sm">
           <div className="flex items-center justify-between gap-2 border-b border-[var(--color-border)] px-4 py-3 md:hidden">
-            <button type="button" onClick={prevMonth} className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm" aria-label="Previous month">
+            <button
+              type="button"
+              onClick={prevMonth}
+              className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm"
+              aria-label="Previous month">
               ‹
             </button>
             <div className="text-center">
               <p className="text-sm font-semibold">{monthLabel}</p>
-              <button type="button" onClick={() => openAddVisit()} className="text-xs font-medium text-[var(--color-primary)]">
+              <button
+                type="button"
+                onClick={() => openAddVisit()}
+                className="text-xs font-medium text-[var(--color-primary)]">
                 + Add visit
               </button>
             </div>
-            <button type="button" onClick={nextMonth} className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm" aria-label="Next month">
+            <button
+              type="button"
+              onClick={nextMonth}
+              className="rounded-lg border border-[var(--color-border)] px-3 py-2 text-sm"
+              aria-label="Next month">
               ›
             </button>
           </div>
@@ -316,7 +386,11 @@ export function AdminVisitScheduleScreen() {
                 <p className="max-w-xs text-xs text-[var(--color-text-secondary)]">
                   Schedule a field visit for {selectedDate ? 'this day' : 'this month'}.
                 </p>
-                <Button label="Schedule visit" size="sm" onClick={() => openAddVisit(selectedDate ?? undefined)} />
+                <Button
+                  label="Schedule visit"
+                  size="sm"
+                  onClick={() => openAddVisit(selectedDate ?? undefined)}
+                />
               </li>
             ) : (
               filteredList.map(v => (
@@ -326,7 +400,8 @@ export function AdminVisitScheduleScreen() {
                     'rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] p-3 text-sm transition-shadow hover:shadow-md',
                     v.status === 'scheduled' && 'border-l-4 border-l-[var(--color-primary)]',
                     v.status === 'completed' && 'border-l-4 border-l-emerald-500',
-                    v.status === 'cancelled' && 'border-l-4 border-l-[var(--color-text-secondary)]/40',
+                    v.status === 'cancelled' &&
+                      'border-l-4 border-l-[var(--color-text-secondary)]/40',
                   )}>
                   <div className="flex items-start justify-between gap-2">
                     <div className="min-w-0">
@@ -352,6 +427,9 @@ export function AdminVisitScheduleScreen() {
       <AddVisitModal
         open={addOpen}
         defaultDate={addDefaultDate}
+        schools={schools}
+        staff={staff}
+        saving={createVisit.isPending}
         onClose={() => setAddOpen(false)}
         onSave={handleAddVisit}
       />

@@ -1,5 +1,5 @@
 import { cn } from '@/lib/utils';
-import type { ChatAttachment } from '@/mocks/teacher.mock';
+import type { ChatAttachment } from '@/lib/chat/types';
 
 export type ChatBubbleProps = {
   body: string;

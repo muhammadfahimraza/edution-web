@@ -5,42 +5,59 @@ import { useMemo, useState } from 'react';
 import { DataTable } from '@/components/admin/DataTable';
 import { AdminPageHeader } from '@/components/layout/admin/AdminPageHeader';
 import { Badge } from '@/components/ui/Badge';
-import {
-  formatDuration,
-  mockPlatformVideos,
-  type VideoReviewStatus,
-} from '@/mocks/adminF4F9.mock';
+import { useAdminLearnVideosQuery } from '@/hooks/api/useLearn';
+import type { LearnVideoQueueDto } from '@/lib/api/learn';
 
-function statusVariant(status: VideoReviewStatus) {
+function formatDuration(sec: number) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function statusVariant(status: LearnVideoQueueDto['status']) {
   switch (status) {
     case 'approved':
       return 'success' as const;
     case 'rejected':
       return 'error' as const;
+    case 'archived':
+      return 'neutral' as const;
     default:
       return 'warning' as const;
   }
 }
 
-const TABS: { id: VideoReviewStatus | 'all'; label: string }[] = [
+type TabId = 'all' | 'pending_review' | 'approved' | 'rejected' | 'draft';
+
+const TABS: { id: TabId; label: string }[] = [
   { id: 'all', label: 'All' },
-  { id: 'pending', label: 'Pending' },
+  { id: 'pending_review', label: 'Pending' },
   { id: 'approved', label: 'Approved' },
   { id: 'rejected', label: 'Rejected' },
+  { id: 'draft', label: 'Draft' },
 ];
 
 /**
- * F6 — Video approval queue
+ * F6 — Video approval queue (hosted Learn)
  */
 export function AdminVideoQueueScreen() {
-  const [tab, setTab] = useState<VideoReviewStatus | 'all'>('pending');
+  const [tab, setTab] = useState<TabId>('pending_review');
+  const statusParam = tab === 'all' ? undefined : tab;
+  const videosQuery = useAdminLearnVideosQuery(statusParam);
+  const allQuery = useAdminLearnVideosQuery();
 
-  const filtered = useMemo(() => {
-    if (tab === 'all') return mockPlatformVideos;
-    return mockPlatformVideos.filter(v => v.status === tab);
-  }, [tab]);
+  const filtered = videosQuery.data ?? [];
+  const all = allQuery.data ?? [];
 
-  const pendingCount = mockPlatformVideos.filter(v => v.status === 'pending').length;
+  const counts = useMemo(() => {
+    const c: Record<string, number> = {};
+    for (const v of all) {
+      c[v.status] = (c[v.status] ?? 0) + 1;
+    }
+    return c;
+  }, [all]);
+
+  const pendingCount = counts.pending_review ?? 0;
 
   return (
     <>
@@ -62,9 +79,7 @@ export function AdminVideoQueueScreen() {
             }>
             {t.label}
             {t.id !== 'all' ? (
-              <span className="ml-1 opacity-80">
-                ({mockPlatformVideos.filter(v => v.status === t.id).length})
-              </span>
+              <span className="ml-1 opacity-80">({counts[t.id] ?? 0})</span>
             ) : null}
           </button>
         ))}
@@ -87,14 +102,17 @@ export function AdminVideoQueueScreen() {
                 </Link>
               ),
             },
-            { key: 'teacher', header: 'Teacher', render: row => row.teacherName },
-            { key: 'school', header: 'School', render: row => row.schoolName },
+            {
+              key: 'teacher',
+              header: 'Creator',
+              render: row => row.creator?.displayName ?? row.creatorName,
+            },
             {
               key: 'subject',
               header: 'Subject / topic',
               render: row => (
                 <span className="text-[var(--color-text-secondary)]">
-                  {row.subject} · {row.topic}
+                  {row.topic.subject.label} · {row.topic.title}
                 </span>
               ),
             },
@@ -112,8 +130,8 @@ export function AdminVideoQueueScreen() {
             },
             {
               key: 'submitted',
-              header: 'Submitted',
-              render: row => row.submittedAt,
+              header: 'Updated',
+              render: row => new Date(row.updatedAt).toLocaleDateString(),
             },
           ]}
         />

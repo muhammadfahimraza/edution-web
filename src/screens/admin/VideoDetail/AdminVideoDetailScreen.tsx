@@ -2,24 +2,31 @@
 
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { AdminPageHeader } from '@/components/layout/admin/AdminPageHeader';
 import { Badge } from '@/components/ui/Badge';
 import { Button } from '@/components/ui/Button';
 import { Textarea } from '@/components/ui/Textarea';
 import { useToast } from '@/components/ui/Toast';
-import { useDemoSession } from '@/lib/demo-session/DemoSessionProvider';
 import {
-  formatDuration,
-  getPlatformVideoById,
-  type PlatformVideo,
-} from '@/mocks/adminF4F9.mock';
+  useAdminLearnVideosQuery,
+  useSetAdminLearnVideoStatusMutation,
+} from '@/hooks/api/useLearn';
+import { ApiError } from '@/lib/api/client';
+import type { LearnVideoQueueDto } from '@/lib/api/learn';
+import { LoadingBlock } from '@/components/ui/Skeleton';
 
 export type AdminVideoDetailScreenProps = {
   videoId: string;
 };
 
-function statusVariant(status: PlatformVideo['status']) {
+function formatDuration(sec: number) {
+  const m = Math.floor(sec / 60);
+  const s = sec % 60;
+  return `${m}:${String(s).padStart(2, '0')}`;
+}
+
+function statusVariant(status: LearnVideoQueueDto['status']) {
   switch (status) {
     case 'approved':
       return 'success' as const;
@@ -31,16 +38,24 @@ function statusVariant(status: PlatformVideo['status']) {
 }
 
 /**
- * F7 — Video detail: HTML5 player, metadata, approve / reject / request edit
+ * F7 — Video detail: HTML5 player, metadata, approve / reject
  */
 export function AdminVideoDetailScreen({ videoId }: AdminVideoDetailScreenProps) {
   const router = useRouter();
   const { showToast } = useToast();
-  const { getVideoStatus, setVideoStatus } = useDemoSession();
-  const video = getPlatformVideoById(videoId);
+  const videosQuery = useAdminLearnVideosQuery();
+  const setStatus = useSetAdminLearnVideoStatusMutation();
   const [rejectReason, setRejectReason] = useState('');
   const [editNote, setEditNote] = useState('');
-  const [loading, setLoading] = useState(false);
+
+  const video = useMemo(
+    () => (videosQuery.data ?? []).find(v => v.id === videoId),
+    [videosQuery.data, videoId],
+  );
+
+  if (videosQuery.isLoading) {
+    return <LoadingBlock />;
+  }
 
   if (!video) {
     return (
@@ -53,29 +68,36 @@ export function AdminVideoDetailScreen({ videoId }: AdminVideoDetailScreenProps)
     );
   }
 
-  const status = getVideoStatus(videoId, video.status);
+  const status = video.status;
+  const videoUrl = video.storageKey.startsWith('http')
+    ? video.storageKey
+    : undefined;
+  const canModerate =
+    status === 'pending_review' || status === 'draft' || status === 'rejected';
 
-  const runAction = (
-    action: 'approved' | 'rejected' | 'pending',
+  const runAction = async (
+    next: LearnVideoQueueDto['status'],
     title: string,
     body: string,
   ) => {
-    setLoading(true);
-    setTimeout(() => {
-      setLoading(false);
-      setVideoStatus(videoId, action === 'pending' ? 'pending' : action);
+    try {
+      await setStatus.mutateAsync({ videoId, status: next });
       showToast({ title, body });
       router.push('/admin/videos');
-    }, 600);
+    } catch (err) {
+      showToast({
+        title: 'Action failed',
+        body: err instanceof ApiError ? err.message : 'Try again',
+        variant: 'error',
+      });
+    }
   };
-
-  const canModerate = status === 'pending';
 
   return (
     <>
       <AdminPageHeader
         title={video.title}
-        subtitle={`${video.schoolName} · ${video.teacherName}`}
+        subtitle={`${video.topic.subject.label} · ${video.creator?.displayName ?? video.creatorName}`}
         actions={
           <Link href="/admin/videos">
             <Button label="← Queue" variant="outline" size="sm" />
@@ -86,124 +108,105 @@ export function AdminVideoDetailScreen({ videoId }: AdminVideoDetailScreenProps)
       <div className="grid gap-6 lg:grid-cols-3">
         <div className="lg:col-span-2">
           <div className="aspect-video overflow-hidden rounded-xl border border-[var(--color-border)] bg-black">
-            <video
-              key={video.videoUrl}
-              src={video.videoUrl}
-              controls
-              playsInline
-              className="h-full w-full"
-              poster={undefined}>
-              Your browser does not support video playback.
-            </video>
+            {videoUrl ? (
+              <video
+                key={videoUrl}
+                src={videoUrl}
+                controls
+                playsInline
+                className="h-full w-full">
+                Your browser does not support video playback.
+              </video>
+            ) : (
+              <div className="flex h-full items-center justify-center p-6 text-sm text-white/80">
+                Preview unavailable (storage key is not a direct URL).
+              </div>
+            )}
           </div>
 
           {canModerate ? (
-            <div className="mt-6 flex flex-col gap-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
-              <h2 className="font-semibold">Moderation actions</h2>
-              <div className="flex flex-wrap gap-2">
-                <Button
-                  label="Approve"
-                  loading={loading}
-                  onClick={() =>
-                    runAction('approved', 'Video approved', `${video.title} will go live on the platform.`)
-                  }
-                />
-                <Button
-                  label="Reject"
-                  variant="outline"
-                  loading={loading}
-                  onClick={() => {
-                    if (!rejectReason.trim()) {
-                      showToast({
-                        title: 'Rejection reason required',
-                        body: 'Enter a reason before rejecting this video.',
-                        variant: 'error',
-                      });
-                      return;
-                    }
-                    runAction('rejected', 'Video rejected', rejectReason);
-                  }}
-                />
-              </div>
-              <Textarea
-                label="Rejection reason (required to reject)"
-                value={rejectReason}
-                onChange={e => setRejectReason(e.target.value)}
-                rows={2}
-                placeholder="e.g. Audio quality too low"
-              />
-              <Textarea
-                label="Request edit note (optional)"
-                value={editNote}
-                onChange={e => setEditNote(e.target.value)}
-                rows={2}
-                placeholder="Send back to teacher with feedback"
+            <div className="mt-4 flex flex-wrap gap-2">
+              <Button
+                label="Approve"
+                size="sm"
+                disabled={setStatus.isPending}
+                onClick={() =>
+                  void runAction(
+                    'approved',
+                    'Approved',
+                    'Video is live in the Learn catalog.',
+                  )
+                }
               />
               <Button
-                label="Request edit"
-                variant="secondary"
+                label="Reject"
                 size="sm"
-                loading={loading}
-                onClick={() => {
-                  if (!editNote.trim()) {
-                    showToast({
-                      title: 'Note required',
-                      body: 'Add feedback for the teacher before requesting edits.',
-                      variant: 'error',
-                    });
-                    return;
-                  }
-                  runAction('pending', 'Edit requested', editNote);
-                }}
+                variant="outline"
+                disabled={setStatus.isPending}
+                onClick={() =>
+                  void runAction(
+                    'rejected',
+                    'Rejected',
+                    rejectReason || 'Marked rejected',
+                  )
+                }
+              />
+              <Button
+                label="Request edits"
+                size="sm"
+                variant="secondary"
+                disabled={setStatus.isPending}
+                onClick={() =>
+                  void runAction(
+                    'draft',
+                    'Sent back to draft',
+                    editNote || 'Please revise and resubmit',
+                  )
+                }
               />
             </div>
-          ) : (
-            <div className="mt-4 rounded-xl border border-[var(--color-border)] bg-[var(--color-background)] p-4 text-sm">
-              {status === 'rejected' && video.rejectReason ? (
-                <p>
-                  <span className="font-semibold text-[var(--color-error)]">Rejected: </span>
-                  {video.rejectReason}
-                </p>
-              ) : (
-                <p className="text-[var(--color-text-secondary)]">
-                  This video was {status}
-                  {video.reviewedAt ? ` on ${video.reviewedAt}` : ''}.
-                </p>
-              )}
-            </div>
-          )}
+          ) : null}
         </div>
 
-        <aside className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-5">
-          <Badge label={status} variant={statusVariant(status)} />
-          <dl className="mt-4 flex flex-col gap-3 text-sm">
-            <div>
-              <dt className="text-[var(--color-text-secondary)]">Duration</dt>
-              <dd className="font-medium">{formatDuration(video.durationSec)}</dd>
+        <aside className="space-y-4">
+          <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-4">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-sm font-semibold">Status</span>
+              <Badge label={status} variant={statusVariant(status)} />
             </div>
-            <div>
-              <dt className="text-[var(--color-text-secondary)]">Subject</dt>
-              <dd className="font-medium">{video.subject}</dd>
-            </div>
-            <div>
-              <dt className="text-[var(--color-text-secondary)]">Topic</dt>
-              <dd className="font-medium">{video.topic}</dd>
-            </div>
-            <div>
-              <dt className="text-[var(--color-text-secondary)]">Submitted</dt>
-              <dd className="font-medium">{video.submittedAt}</dd>
-            </div>
-            {video.reviewedAt ? (
+            <dl className="space-y-2 text-sm">
               <div>
-                <dt className="text-[var(--color-text-secondary)]">Reviewed</dt>
-                <dd className="font-medium">{video.reviewedAt}</dd>
+                <dt className="text-[var(--color-text-secondary)]">Topic</dt>
+                <dd>
+                  {video.topic.subject.label} · {video.topic.title}
+                </dd>
               </div>
-            ) : null}
-            <div>
-              <dt className="text-[var(--color-text-secondary)]">Description</dt>
-              <dd className="mt-1 text-[var(--color-text)]">{video.description}</dd>
-            </div>
-          </dl>
+              <div>
+                <dt className="text-[var(--color-text-secondary)]">Duration</dt>
+                <dd>{formatDuration(video.durationSec)}</dd>
+              </div>
+              <div>
+                <dt className="text-[var(--color-text-secondary)]">Points</dt>
+                <dd>{video.pointsReward}</dd>
+              </div>
+            </dl>
+            <p className="mt-3 text-sm text-[var(--color-text-secondary)]">
+              {video.description}
+            </p>
+          </div>
+
+          <Textarea
+            label="Reject reason"
+            value={rejectReason}
+            onChange={e => setRejectReason(e.target.value)}
+            rows={3}
+          />
+          <Textarea
+            label="Edit note"
+            value={editNote}
+            onChange={e => setEditNote(e.target.value)}
+            rows={3}
+          />
         </aside>
       </div>
     </>

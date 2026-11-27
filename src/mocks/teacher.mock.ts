@@ -98,6 +98,8 @@ export type ChatAttachment = {
   name: string;
   previewUrl?: string;
   mimeType?: string;
+  /** Browser File when available (preferred for upload). */
+  file?: File;
 };
 
 export type ChatMessage = {

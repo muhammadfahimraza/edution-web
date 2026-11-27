@@ -1,13 +1,13 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { DataTable } from '@/components/admin/DataTable';
 import { ReportLayout } from '@/components/analytics/ReportLayout';
-import {
-  getLeaderboardByScope,
-  type PrincipalLeaderboardScope,
-} from '@/mocks/principalInsights.mock';
+import { usePrincipalLeaderboardsQuery } from '@/hooks/api/useRewards';
+import { ApiError } from '@/lib/api/client';
+import type { PrincipalLeaderboardScope } from '@/lib/api/rewards';
 import { cn } from '@/lib/utils';
+import { LoadingBlock } from '@/components/ui/Skeleton';
 
 const SCOPES: { id: PrincipalLeaderboardScope; label: string }[] = [
   { id: 'class', label: 'Class' },
@@ -15,21 +15,30 @@ const SCOPES: { id: PrincipalLeaderboardScope; label: string }[] = [
   { id: 'school', label: 'School' },
 ];
 
-export function PrincipalLeaderboardsScreen({ slug: _slug }: { slug: string }) {
+export function PrincipalLeaderboardsScreen({ slug }: { slug: string }) {
   const [scope, setScope] = useState<PrincipalLeaderboardScope>('school');
-  const rows = useMemo(() => getLeaderboardByScope(scope), [scope]);
+  const leaderboardsQuery = usePrincipalLeaderboardsQuery(slug, { scope });
+  const rows = leaderboardsQuery.data?.entries ?? [];
+  const period = leaderboardsQuery.data?.period ?? 'all';
 
   return (
     <ReportLayout
       title="Leaderboards"
       subtitle="Student and grade rankings for the current term"
       kpis={[
-        { label: 'Students ranked', value: String(rows.length), trend: 'neutral' },
-        { label: 'Top score', value: String(rows[0]?.points ?? 0), trend: 'up' },
+        {
+          label: 'Students ranked',
+          value: leaderboardsQuery.isLoading ? '…' : String(rows.length),
+          trend: 'neutral',
+        },
+        {
+          label: 'Top score',
+          value: leaderboardsQuery.isLoading ? '…' : String(rows[0]?.points ?? 0),
+          trend: 'up',
+        },
         { label: 'Scope', value: scope, trend: 'neutral' },
-        { label: 'Term', value: '2026 Spring', trend: 'neutral' },
-      ]}
-    >
+        { label: 'Period', value: period, trend: 'neutral' },
+      ]}>
       <div className="mb-4 flex gap-2">
         {SCOPES.map(s => (
           <button
@@ -47,28 +56,44 @@ export function PrincipalLeaderboardsScreen({ slug: _slug }: { slug: string }) {
         ))}
       </div>
 
+      {leaderboardsQuery.isError ? (
+        <p className="mb-4 text-sm text-[var(--color-error)]">
+          {leaderboardsQuery.error instanceof ApiError
+            ? leaderboardsQuery.error.message
+            : 'Could not load leaderboards.'}
+        </p>
+      ) : null}
+
       <div className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)]">
-        <DataTable
-          data={rows}
-          keyExtractor={row => `${scope}-${row.rank}`}
-          emptyMessage="No rankings."
-          columns={[
-            { key: 'rank', header: '#', render: row => row.rank },
-            { key: 'name', header: scope === 'grade' ? 'Grade' : 'Student', render: row => <span className="font-medium">{row.name}</span> },
-            { key: 'class', header: 'Class', render: row => row.classSection },
-            { key: 'points', header: 'Points', render: row => row.points },
-            {
-              key: 'change',
-              header: 'Change',
-              render: row => (
-                <span className={row.change >= 0 ? 'text-green-600' : 'text-red-600'}>
-                  {row.change >= 0 ? '+' : ''}
-                  {row.change}
-                </span>
-              ),
-            },
-          ]}
-        />
+        {leaderboardsQuery.isLoading ? (
+          <LoadingBlock />
+        ) : (
+          <DataTable
+            data={rows}
+            keyExtractor={row => `${scope}-${row.studentId}`}
+            emptyMessage="No rankings."
+            columns={[
+              { key: 'rank', header: '#', render: row => row.rank },
+              {
+                key: 'name',
+                header: scope === 'grade' ? 'Grade' : 'Student',
+                render: row => <span className="font-medium">{row.name}</span>,
+              },
+              { key: 'class', header: 'Class', render: row => row.classSection },
+              { key: 'points', header: 'Points', render: row => row.points },
+              {
+                key: 'change',
+                header: 'Change',
+                render: row => (
+                  <span className={row.change >= 0 ? 'text-green-600' : 'text-red-600'}>
+                    {row.change >= 0 ? '+' : ''}
+                    {row.change}
+                  </span>
+                ),
+              },
+            ]}
+          />
+        )}
       </div>
     </ReportLayout>
   );

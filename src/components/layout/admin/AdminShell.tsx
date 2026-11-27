@@ -1,6 +1,7 @@
 'use client';
 
 import { PortalShell } from '@/components/layout/PortalShell';
+import { useAuthSession } from '@/hooks/api/useAuth';
 import { AdminSidebar } from './AdminSidebar';
 
 export type AdminShellProps = {
@@ -8,6 +9,10 @@ export type AdminShellProps = {
 };
 
 export function AdminShell({ children }: AdminShellProps) {
+  const sessionQuery = useAuthSession();
+  const adminEmail =
+    sessionQuery.data?.typ === 'platform_admin' ? sessionQuery.data.admin.email : '';
+
   return (
     <PortalShell
       sidebar={<AdminSidebar />}
@@ -20,7 +25,9 @@ export function AdminShell({ children }: AdminShellProps) {
             <span className="rounded-full bg-[var(--color-primary-light)] px-3 py-1 text-xs font-semibold text-[var(--color-primary-dark)]">
               Super admin
             </span>
-            <span className="hidden text-sm font-medium md:inline">admin@edustation.pk</span>
+            {adminEmail ? (
+              <span className="hidden text-sm font-medium md:inline">{adminEmail}</span>
+            ) : null}
           </div>
         </header>
       }>
